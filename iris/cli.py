@@ -1,0 +1,140 @@
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from . import config, library
+from .apply import apply, current
+from .palette import from_toml, generate, to_toml
+
+GUI = Path(__file__).resolve().parent.parent / "gui"
+
+
+def _palette(args):
+    if getattr(args, "palette", None):
+        return from_toml(Path(args.palette).expanduser().read_text())
+    return generate(args.image, "light" if args.light else "dark", args.accent)
+
+
+def cmd_extract(args, cfg):
+    p = _palette(args)
+    print(json.dumps(p, indent=2) if args.json else to_toml(p), end="" if not args.json else "\n")
+
+
+def cmd_apply(args, cfg):
+    if not args.image and not args.palette:
+        sys.exit("iris apply: give an image, --palette, or both")
+    image = None
+    if args.image:
+        image = library.import_image(cfg, args.image) if args.save else Path(args.image).expanduser()
+    p = _palette(argparse.Namespace(**{**vars(args), "image": str(image) if image else None}))
+    report(apply(p, cfg, wallpaper=image, hooks=not args.no_hooks), args.json)
+
+
+def cmd_reapply(args, cfg):
+    state = current(cfg)
+    if not state.get("colors"):
+        sys.exit("iris reapply: nothing applied yet")
+    p = {"mode": state.get("mode", "dark"), "colors": state["colors"], "accents": state.get("accents", [])}
+    report(apply(p, cfg, hooks=not args.no_hooks), args.json)
+
+
+def report(result, as_json):
+    if as_json:
+        print(json.dumps(vars(result)))
+        return
+    print(f"rendered {len(result.rendered)} file(s), linked {len(result.linked)}")
+    for b in result.backed_up:
+        print(f"  backed up {b}")
+    for name, status in sorted(result.hooks.items()):
+        if status not in (0, "running"):
+            print(f"  hook {name} exited {status}, see {config.load().state / 'hooks' / (name + '.log')}")
+    for e in result.errors:
+        print(f"  error: {e}", file=sys.stderr)
+    if result.errors:
+        sys.exit(1)
+
+
+def cmd_import(args, cfg):
+    for src in args.sources:
+        try:
+            print(library.import_image(cfg, src))
+        except (OSError, ValueError) as e:
+            print(f"iris import: {e}", file=sys.stderr)
+            sys.exit(1)
+
+
+def cmd_list(args, cfg):
+    items = library.listing(cfg)
+    if args.json:
+        print(json.dumps(items))
+    else:
+        for i in items:
+            print(i["path"])
+
+
+def cmd_current(args, cfg):
+    state = current(cfg)
+    if args.json:
+        print(json.dumps(state))
+    elif state:
+        print(f"wallpaper  {state.get('wallpaper')}\nmode       {state.get('mode')}\naccent     {state['colors']['accent']}")
+
+
+def cmd_gui(args, cfg):
+    qs = shutil.which("qs") or shutil.which("quickshell")
+    if not qs:
+        sys.exit("iris gui: quickshell (qs) is not installed")
+    env = {**os.environ, "IRIS_BIN": str(Path(sys.argv[0]).resolve())}
+    os.execve(qs, [qs, "-n", "-p", str(GUI)], env)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="iris", description="themes from a wallpaper")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def palette_args(p, image_required):
+        p.add_argument("image", nargs=None if image_required else "?")
+        p.add_argument("--light", action="store_true", help="light palette")
+        p.add_argument("--accent", metavar="HEX", help="use this accent")
+        p.add_argument("--palette", metavar="TOML", help="use a colors.toml instead of extracting")
+        p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("extract", help="print the palette for an image")
+    palette_args(p, True)
+    p.set_defaults(func=cmd_extract)
+
+    p = sub.add_parser("apply", help="extract and apply a theme")
+    palette_args(p, False)
+    p.add_argument("--save", action="store_true", help="import the image into the wallpaper folder first")
+    p.add_argument("--no-hooks", action="store_true")
+    p.set_defaults(func=cmd_apply)
+
+    p = sub.add_parser("reapply", help="render the templates again with the current palette")
+    p.add_argument("--no-hooks", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_reapply)
+
+    p = sub.add_parser("import", help="copy images or URLs into the wallpaper folder")
+    p.add_argument("sources", nargs="+")
+    p.set_defaults(func=cmd_import)
+
+    p = sub.add_parser("list", help="list wallpapers")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_list)
+
+    p = sub.add_parser("current", help="show the applied theme")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_current)
+
+    p = sub.add_parser("gui", help="open the window")
+    p.set_defaults(func=cmd_gui)
+
+    args = ap.parse_args(argv)
+    try:
+        args.func(args, config.load())
+    except (FileNotFoundError, ValueError) as e:
+        sys.exit(f"iris {args.cmd}: {e}")

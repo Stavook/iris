@@ -1,0 +1,40 @@
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _xdg(var, default):
+    return Path(os.environ.get(var) or Path.home() / default)
+
+
+def _path(value):
+    return Path(os.path.expandvars(os.path.expanduser(value)))
+
+
+@dataclass
+class Config:
+    templates: Path = field(default_factory=lambda: _xdg("XDG_CONFIG_HOME", ".config") / "iris" / "templates")
+    theme: Path = field(default_factory=lambda: _xdg("XDG_CONFIG_HOME", ".config") / "iris" / "theme")
+    wallpapers: list = field(default_factory=lambda: [Path.home() / "Wallpapers"])
+    state: Path = field(default_factory=lambda: _xdg("XDG_STATE_HOME", ".local/state") / "iris")
+    cache: Path = field(default_factory=lambda: _xdg("XDG_CACHE_HOME", ".cache") / "iris")
+
+
+def config_path():
+    return _xdg("XDG_CONFIG_HOME", ".config") / "iris" / "config.toml"
+
+
+def load():
+    cfg = Config()
+    path = config_path()
+    if path.is_file():
+        data = tomllib.loads(path.read_text())
+        if "templates" in data:
+            cfg.templates = _path(data["templates"])
+        if "theme" in data:
+            cfg.theme = _path(data["theme"])
+        if "wallpapers" in data:
+            w = data["wallpapers"]
+            cfg.wallpapers = [_path(p) for p in ([w] if isinstance(w, str) else w)]
+    return cfg
