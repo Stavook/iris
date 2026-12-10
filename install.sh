@@ -5,7 +5,6 @@ REPO="https://github.com/Stavook/iris.git"
 SRC="${XDG_DATA_HOME:-$HOME/.local/share}/iris/app"
 BIN="$HOME/.local/bin"
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-CONF="${XDG_CONFIG_HOME:-$HOME/.config}/iris"
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 if [ -n "$here" ] && [ -x "$here/bin/iris" ]; then
@@ -43,10 +42,5 @@ Icon=$DIR/assets/icon.png
 Terminal=false
 Categories=Settings;DesktopSettings;
 DESKTOP
-
-if [ ! -f "$CONF/config.toml" ]; then
-    mkdir -p "$CONF/templates" "$HOME/Wallpapers"
-    cp "$DIR/config.example.toml" "$CONF/config.toml"
-fi
 
 echo "iris is installed: open Iris from your launcher"

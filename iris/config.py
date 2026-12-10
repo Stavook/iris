@@ -8,6 +8,26 @@ def _xdg(var, default):
     return Path(os.environ.get(var) or Path.home() / default)
 
 
+def _pictures():
+    value = os.environ.get("XDG_PICTURES_DIR")
+    if not value:
+        dirs = _xdg("XDG_CONFIG_HOME", ".config") / "user-dirs.dirs"
+        if dirs.is_file():
+            for line in dirs.read_text().splitlines():
+                if line.startswith("XDG_PICTURES_DIR="):
+                    value = line.split("=", 1)[1].strip().strip('"').replace("$HOME", str(Path.home()))
+    return Path(value) if value else Path.home() / "Pictures"
+
+
+def default_wallpapers():
+    home = Path.home()
+    candidates = [home / "Wallpapers", home / "wallpapers", _pictures() / "Wallpapers", _pictures() / "wallpapers"]
+    for c in candidates:
+        if c.is_dir():
+            return [c]
+    return [home / "Wallpapers"]
+
+
 def _path(value):
     return Path(os.path.expandvars(os.path.expanduser(value)))
 
@@ -16,7 +36,7 @@ def _path(value):
 class Config:
     templates: Path = field(default_factory=lambda: _xdg("XDG_CONFIG_HOME", ".config") / "iris" / "templates")
     theme: Path = field(default_factory=lambda: _xdg("XDG_CONFIG_HOME", ".config") / "iris" / "theme")
-    wallpapers: list = field(default_factory=lambda: [Path.home() / "Wallpapers"])
+    wallpapers: list = field(default_factory=default_wallpapers)
     state: Path = field(default_factory=lambda: _xdg("XDG_STATE_HOME", ".local/state") / "iris")
     cache: Path = field(default_factory=lambda: _xdg("XDG_CACHE_HOME", ".cache") / "iris")
     data: Path = field(default_factory=lambda: _xdg("XDG_DATA_HOME", ".local/share") / "iris")
