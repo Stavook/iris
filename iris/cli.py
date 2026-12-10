@@ -124,7 +124,7 @@ def cmd_gui(args, cfg):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="iris", description="themes from a wallpaper")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")
 
     def palette_args(p, image_required):
         p.add_argument("image", nargs=None if image_required else "?")
@@ -178,6 +178,8 @@ def main(argv=None):
     p.set_defaults(func=cmd_gui)
 
     args = ap.parse_args(argv)
+    if args.cmd is None:
+        args.cmd, args.func = "gui", cmd_gui
     try:
         args.func(args, config.load())
     except (FileNotFoundError, ValueError) as e:
