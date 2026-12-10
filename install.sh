@@ -39,7 +39,7 @@ Type=Application
 Name=Iris
 Comment=Theme the desktop from a wallpaper
 Exec=$BIN/iris
-Icon=preferences-desktop-color
+Icon=$DIR/assets/icon.png
 Terminal=false
 Categories=Settings;DesktopSettings;
 DESKTOP
