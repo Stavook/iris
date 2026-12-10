@@ -94,13 +94,29 @@ dark_fg muted selection red green yellow blue magenta cyan orange brown`, the
 
 ## How the palette is made
 
-The image is shrunk and clustered with k-means in OKLab. The darkest large
-cluster becomes the background and the lightest the foreground; the most
-saturated prominent clusters are the accent candidates. Each ANSI hue comes from
-a cluster near that hue when the image has one, otherwise it is made at the
-image's typical chroma and pulled a little toward the accent. Every color is
-lightened (or darkened, for light mode) until it reads at 4.5:1 against the
-background.
+1. The image is scaled to 400px and sampled; saturated pixels count up to four
+   times, so small vivid details survive. Median cut in OKLab gives 48
+   dominant colors with their coverage.
+2. Background: the darkest (or, for light, lightest) well-covered color,
+   pushed to a usable lightness if it is mid-grey. Foreground: the opposite
+   end, lifted until it reads at 7:1.
+3. The six ANSI colors are chosen together. Each slot gets candidates made from
+   the image's colors, each nudged a little or a lot toward the slot's hue,
+   at a few lightness and chroma levels inside the range that reads at 4.5:1 on
+   this background. A candidate's cost is how far it is from any color in the
+   image, how far from its hue (red should be reddish), and how close it is to
+   the other five slots; the slots are refined against each other until
+   nothing improves.
+4. Bright colors, the comment grey and the derived shades follow from those.
+   The accent is the image's most salient color (coverage and chroma); the
+   window offers the next few as alternatives.
+
+`tools/bench.py` scores palettes on readability, distinctness, closeness to
+the image and hue meaning:
+
+```
+python3 tools/bench.py list-of-images.txt [--light]
+```
 
 ## Tests
 
