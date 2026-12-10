@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .palette import to_toml
 from .render import render
+from .wallpaper import set_wallpaper
 
 BUILTIN = Path(__file__).parent / "builtin"
 
@@ -19,6 +20,7 @@ class Result:
     backed_up: list = field(default_factory=list)
     hooks: dict = field(default_factory=dict)
     errors: list = field(default_factory=list)
+    wallpaper: str = None
 
 
 def _write(path, text):
@@ -66,9 +68,10 @@ def _wallpaper(wallpaper, theme):
     for old in backgrounds.iterdir():
         if old != dest and old.is_file():
             old.unlink()
-    if not dest.exists() or dest.stat().st_size != src.stat().st_size:
+    s = src.stat()
+    if not dest.exists() or (dest.stat().st_size, dest.stat().st_mtime_ns) != (s.st_size, s.st_mtime_ns):
         tmp = backgrounds / f".{src.name}.iris-tmp"
-        shutil.copyfile(src, tmp)
+        shutil.copy2(src, tmp)
         os.replace(tmp, dest)
     return dest
 
@@ -94,7 +97,7 @@ def run_hooks(hooks, cfg, env_extra, timeout=20):
     return status
 
 
-def apply(palette, cfg, wallpaper=None, hooks=True):
+def apply(palette, cfg, wallpaper=None, hooks=True, set_wall=True):
     result = Result()
     theme = cfg.theme
     theme.mkdir(parents=True, exist_ok=True)
@@ -139,6 +142,12 @@ def apply(palette, cfg, wallpaper=None, hooks=True):
         "accents": palette.get("accents", []),
         "applied": int(time.time()),
     }, indent=2) + "\n")
+
+    if bg and set_wall:
+        err = set_wallpaper(cfg, bg)
+        result.wallpaper = str(bg) if err is None else None
+        if err:
+            result.errors.append(f"wallpaper: {err}")
 
     if hooks and hook_list:
         result.hooks = run_hooks(hook_list, cfg, {

@@ -15,18 +15,36 @@ Pillow and numpy, and Quickshell for the window.
 ## Use
 
 ```
-iris gui                         the window
-iris apply ~/Wallpapers/x.jpg    extract and apply (--light, --accent '#hex', --save, --no-hooks)
-iris apply --palette colors.toml apply a saved palette as is
-iris extract x.jpg [--json]      print the palette without applying it
-iris reapply                     render the templates again with the current palette
-iris import FILE|URL ...         copy images into the first wallpaper folder
+iris gui                          the window
+iris apply x.jpg --name "dusk"    extract, apply and save as a theme
+                                  (--light, --accent '#hex', --save, --no-hooks, --no-wallpaper)
+iris apply --theme dusk           apply a saved theme
+iris apply --palette colors.toml  apply a palette file as is
+iris themes | iris remove dusk    list or delete saved themes
+iris extract x.jpg [--json]       print the palette without applying it
+iris reapply                      render the templates again with the current palette
+iris import FILE|URL ...          copy images into the first wallpaper folder
+iris pick                         choose images with the system file picker
 iris list | iris current
 ```
 
-The window: arrows or hjkl pick a wallpaper, Enter applies, `m` switches
-dark/light, `a`/`A` cycle the accent candidates, `i` imports (or drop images
-on the window), `r` rescans, Esc or `q` quits.
+Applying also sets the wallpaper: through `hyprctl hyprpaper` when hyprpaper
+runs, `swww`/`awww` when their daemon runs, or `wallpaper_command` from the
+config. That change lasts until the wallpaper daemon restarts; to make it stick
+across logins, have a hook write the daemon's config from
+`$IRIS_WALLPAPER`.
+
+Saved themes live in `~/.local/share/iris/themes/<name>/`: `theme.json` with
+the palette and a copy of the wallpaper, so a theme still works after the
+original image is gone.
+
+The window has two lists, wallpapers and saved themes; Tab switches between
+them. Arrows or hjkl move. On a wallpaper, Enter asks for a name, then
+applies and saves the theme (Esc cancels); `m` switches dark/light and `a`/`A`
+cycle the accent candidates first. On a saved theme, Enter applies it and
+Delete (or `x`) twice removes it. `i` opens the system file picker to import
+images (dropping files on the window works too), `r` rescans, Esc or `q`
+quits.
 
 ## Config
 
@@ -37,6 +55,7 @@ on the window), `r` rescans, Esc or `q` quits.
 | `templates` | `~/.config/iris/templates` | app templates |
 | `theme` | `~/.config/iris/theme` | where rendered files and `colors.toml` go |
 | `wallpapers` | `["~/Wallpapers"]` | folders to list; imports go to the first |
+| `wallpaper_command` | auto | e.g. `["swaybg", "-i", "{path}"]` |
 
 ## Templates
 

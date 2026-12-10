@@ -19,6 +19,8 @@ class Config:
     wallpapers: list = field(default_factory=lambda: [Path.home() / "Wallpapers"])
     state: Path = field(default_factory=lambda: _xdg("XDG_STATE_HOME", ".local/state") / "iris")
     cache: Path = field(default_factory=lambda: _xdg("XDG_CACHE_HOME", ".cache") / "iris")
+    data: Path = field(default_factory=lambda: _xdg("XDG_DATA_HOME", ".local/share") / "iris")
+    wallpaper_command: list = None
 
 
 def config_path():
@@ -37,4 +39,7 @@ def load():
         if "wallpapers" in data:
             w = data["wallpapers"]
             cfg.wallpapers = [_path(p) for p in ([w] if isinstance(w, str) else w)]
+        if "wallpaper_command" in data:
+            c = data["wallpaper_command"]
+            cfg.wallpaper_command = c.split() if isinstance(c, str) else list(c)
     return cfg

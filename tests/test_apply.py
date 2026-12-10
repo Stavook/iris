@@ -56,6 +56,13 @@ class ApplyTest(unittest.TestCase):
         apply(self.palette, self.cfg, wallpaper=other, hooks=False)
         self.assertEqual(os.listdir(self.cfg.theme / "backgrounds"), ["other.png"])
 
+    def test_same_name_new_image_replaced(self):
+        apply(self.palette, self.cfg, wallpaper=self.img, hooks=False)
+        (self.root / "b").mkdir()
+        other = image(self.root / "b" / "wall.png", colors=((9, 9, 9), (250, 250, 250), (1, 2, 3), (4, 5, 6)))
+        apply(self.palette, self.cfg, wallpaper=other, hooks=False)
+        self.assertEqual((self.cfg.theme / "backgrounds" / "wall.png").read_bytes(), other.read_bytes())
+
     def test_bad_app_reported(self):
         (self.cfg.templates / "broken").mkdir()
         (self.cfg.templates / "broken" / "config.json").write_text("{}")

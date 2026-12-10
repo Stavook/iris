@@ -21,6 +21,7 @@ def sandbox():
     tmp = tempfile.TemporaryDirectory()
     root = Path(tmp.name)
     cfg = Config(templates=root / "templates", theme=root / "theme", wallpapers=[root / "walls"],
-                 state=root / "state", cache=root / "cache")
+                 state=root / "state", cache=root / "cache", data=root / "data",
+                 wallpaper_command=["true", "{path}"])
     cfg.templates.mkdir()
     return tmp, root, cfg

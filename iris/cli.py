@@ -6,9 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import config, library
+from . import config, library, themes
 from .apply import apply, current
 from .palette import from_toml, generate, to_toml
+from . import pick
 
 GUI = Path(__file__).resolve().parent.parent / "gui"
 
@@ -25,13 +26,40 @@ def cmd_extract(args, cfg):
 
 
 def cmd_apply(args, cfg):
-    if not args.image and not args.palette:
-        sys.exit("iris apply: give an image, --palette, or both")
-    image = None
-    if args.image:
-        image = library.import_image(cfg, args.image) if args.save else Path(args.image).expanduser()
-    p = _palette(argparse.Namespace(**{**vars(args), "image": str(image) if image else None}))
-    report(apply(p, cfg, wallpaper=image, hooks=not args.no_hooks), args.json)
+    if args.theme:
+        p, image, _ = themes.load(cfg, args.theme)
+    else:
+        if not args.image and not args.palette:
+            sys.exit("iris apply: give an image, --palette, --theme, or both")
+        image = None
+        if args.image:
+            image = library.import_image(cfg, args.image) if args.save else Path(args.image).expanduser()
+        p = _palette(argparse.Namespace(**{**vars(args), "image": str(image) if image else None}))
+        if args.name:
+            themes.save(cfg, args.name, p, image)
+    report(apply(p, cfg, wallpaper=image, hooks=not args.no_hooks, set_wall=not args.no_wallpaper), args.json)
+
+
+def cmd_themes(args, cfg):
+    items = themes.listing(cfg)
+    if args.json:
+        print(json.dumps(items))
+    else:
+        for t in items:
+            print(f"{t['name']}\t{t['mode']}\t{t['colors']['accent']}")
+
+
+def cmd_remove(args, cfg):
+    themes.remove(cfg, args.name)
+
+
+def cmd_pick(args, cfg):
+    try:
+        paths = pick.pick()
+    except RuntimeError as e:
+        sys.exit(f"iris pick: {e}")
+    for p in paths:
+        print(p)
 
 
 def cmd_reapply(args, cfg):
@@ -54,6 +82,8 @@ def report(result, as_json):
             print(f"  hook {name} exited {status}, see {config.load().state / 'hooks' / (name + '.log')}")
     for e in result.errors:
         print(f"  error: {e}", file=sys.stderr)
+    if result.wallpaper:
+        print(f"wallpaper {result.wallpaper}")
     if result.errors:
         sys.exit(1)
 
@@ -110,8 +140,22 @@ def main(argv=None):
     p = sub.add_parser("apply", help="extract and apply a theme")
     palette_args(p, False)
     p.add_argument("--save", action="store_true", help="import the image into the wallpaper folder first")
+    p.add_argument("--name", help="save the theme under this name")
+    p.add_argument("--theme", metavar="NAME", help="apply a saved theme")
     p.add_argument("--no-hooks", action="store_true")
+    p.add_argument("--no-wallpaper", action="store_true", help="don't set the wallpaper")
     p.set_defaults(func=cmd_apply)
+
+    p = sub.add_parser("themes", help="list saved themes")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_themes)
+
+    p = sub.add_parser("remove", help="delete a saved theme")
+    p.add_argument("name")
+    p.set_defaults(func=cmd_remove)
+
+    p = sub.add_parser("pick", help="choose images with the system file picker")
+    p.set_defaults(func=cmd_pick)
 
     p = sub.add_parser("reapply", help="render the templates again with the current palette")
     p.add_argument("--no-hooks", action="store_true")
