@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 from PIL import Image
 
@@ -5,8 +7,8 @@ from .color import (contrast, from_oklch, hue_distance, hue_toward, mix,
                     oklab_to_rgb, parse_hex, rgb_to_oklab, scale, to_hex,
                     to_oklch)
 
-HUES = {"red": 29, "yellow": 100, "green": 142, "cyan": 195, "blue": 264, "magenta": 328}
 ANSI = ["red", "green", "yellow", "blue", "magenta", "cyan"]
+ANSI_HUES = [29.2, 139.1, 111.3, 266.7, 326.4, 194.8]
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 
@@ -20,120 +22,217 @@ KEYS = [
 ] + [f"color{i}" for i in range(16)]
 
 
-def load_pixels(path, size=160):
+def sample(path, size=400, max_pixels=50000):
     with Image.open(path) as im:
         im = im.convert("RGB")
-        im.thumbnail((size, size), Image.Resampling.BILINEAR)
-        return np.asarray(im, dtype=float).reshape(-1, 3)
+        w, h = im.size
+        f = size / max(w, h)
+        im = im.resize((max(1, round(w * f)), max(1, round(h * f))), Image.Resampling.BICUBIC)
+        px = np.asarray(im, dtype=float)
+    step = max(1, (px.shape[0] * px.shape[1]) // max_pixels)
+    return px[::step, ::step].reshape(-1, 3)
 
 
-def kmeans(points, k=12, iterations=20, seed=7):
-    rng = np.random.default_rng(seed)
-    k = min(k, len(points))
-    centers = [points[rng.integers(len(points))]]
-    for _ in range(1, k):
-        d = np.min(((points[:, None, :] - np.array(centers)[None]) ** 2).sum(-1), axis=1)
-        if d.sum() == 0:
+def boost(lab):
+    chroma = np.hypot(lab[:, 1], lab[:, 2])
+    extra = np.where(chroma > 0.04, np.clip(np.round((chroma - 0.04) / 0.16 * 3), 1, 3), 0).astype(int)
+    return np.concatenate([lab] + [lab[extra >= k] for k in (1, 2, 3)])
+
+
+def median_cut(lab, n=48):
+    buckets = [lab]
+
+    def volume(b):
+        r = b.max(0) - b.min(0)
+        return r[0] * r[1] * r[2] * len(b)
+
+    while len(buckets) < n:
+        splittable = [i for i, b in enumerate(buckets) if len(b) > 1]
+        if not splittable:
             break
-        centers.append(points[rng.choice(len(points), p=d / d.sum())])
-    centers = np.array(centers)
-    for _ in range(iterations):
-        labels = np.argmin(((points[:, None, :] - centers[None]) ** 2).sum(-1), axis=1)
-        moved = np.array([points[labels == i].mean(0) if np.any(labels == i) else centers[i]
-                          for i in range(len(centers))])
-        if np.allclose(moved, centers, atol=1e-5):
-            break
-        centers = moved
-    weights = np.bincount(labels, minlength=len(centers)) / len(points)
-    return centers, weights
-
-
-def clusters(path):
-    lab = rgb_to_oklab(load_pixels(path))
-    centers, weights = kmeans(lab)
+        i = max(splittable, key=lambda i: volume(buckets[i]))
+        b = buckets.pop(i)
+        r = b.max(0) - b.min(0)
+        r[0] *= 1.2
+        b = b[np.argsort(b[:, int(np.argmax(r))], kind="stable")]
+        mid = len(b) // 2
+        buckets += [b[:mid], b[mid:]]
+    total = sum(len(b) for b in buckets)
     out = []
-    for c, w in zip(centers, weights):
-        if w <= 0:
-            continue
-        rgb = tuple(float(x) for x in oklab_to_rgb(c))
+    for b in buckets:
+        rgb = tuple(float(x) for x in oklab_to_rgb(b.mean(0)))
         L, C, h = to_oklch(rgb)
-        out.append({"rgb": rgb, "L": L, "C": C, "h": h, "w": float(w)})
+        out.append({"rgb": rgb, "L": L, "C": C, "h": h, "w": len(b) / total})
+    return sorted(out, key=lambda c: c["w"], reverse=True)
+
+
+def dominant(path):
+    return median_cut(boost(rgb_to_oklab(sample(path))))
+
+
+def _salient_chroma(colors):
+    chroma = [c for c in colors if c["C"] >= 0.04]
+    if not chroma:
+        return 0.0
+    return sum(c["C"] * c["w"] for c in chroma) / sum(c["w"] for c in chroma)
+
+
+LADDER_DARK = [0.68, 0.76, 0.84, 0.68, 0.72, 0.78]
+LADDER_LIGHT = [0.46, 0.46, 0.50, 0.43, 0.46, 0.48]
+FIDELITY = 1.0
+SEMANTIC = 0.12
+DISTINCT = 16.0
+PAIR = 2.5
+
+
+def _readable_range(bg, dark, minimum=4.8):
+    bL, _, bh = to_oklch(bg)
+    steps = np.arange(0.2, 0.97, 0.01)
+    ok = [L for L in steps if contrast(from_oklch(L, 0.0, bh), bg) >= minimum]
+    if dark:
+        return (max(0.6, min(ok) if ok else 0.6), 0.9)
+    return (0.25, min(0.55, max(ok) if ok else 0.55))
+
+
+def _candidates(refs, s, target_c, dark, bounds):
+    canon = ANSI_HUES[s]
+    lo, hi = bounds
+    ladder = min(max((LADDER_DARK if dark else LADDER_LIGHT)[s], lo), hi)
+    out = [(min(max(ladder + dl, lo), hi), target_c, canon) for dl in (0.0, 0.07, -0.07)]
+    for r in refs:
+        for t in (0.0, 0.2, 0.4, 0.6, 0.8):
+            h = hue_toward(r["h"], canon, t)
+            C = min(max(r["C"] * (1 - t) + target_c * t, 0.05), 0.2)
+            for dl in (0.0, 0.07, -0.07):
+                L = min(max((ladder + r["L"]) / 2 + dl, lo), hi)
+                out.append((L, C, h))
+                out.append((L, max(C, 0.12), h))
     return out
 
 
-def _readable(L, C, h, bg, dark, minimum=4.5):
-    for _ in range(40):
-        rgb = from_oklch(L, C, h)
-        if contrast(rgb, bg) >= minimum:
-            return rgb
-        L += 0.015 if dark else -0.015
-        if not 0.0 <= L <= 1.0:
+def _assign(colors, dark, bounds):
+    refs = [c for c in colors if c["w"] >= 0.005 and c["C"] >= 0.03]
+    target_c = min(max(_salient_chroma(colors) * 0.9, 0.05), 0.16)
+    if refs:
+        ref_ab = np.array([rgb_to_oklab(r["rgb"])[1:] for r in refs])
+        ref_w = np.array([r["w"] for r in refs])
+    else:
+        target_c = 0.1
+    pools = []
+    for s in range(6):
+        cands = _candidates(refs, s, target_c, dark, bounds)
+        labs = np.array([rgb_to_oklab(from_oklch(*c)) for c in cands])
+        sem = np.array([hue_distance(c[2], ANSI_HUES[s]) for c in cands]) / 1.8
+        if refs:
+            d = np.linalg.norm(labs[:, None, 1:] - ref_ab[None], axis=2) * 100
+            fid = np.min(d + 2.0 / np.sqrt(ref_w)[None] * 0.1, axis=1)
+        else:
+            fid = np.zeros(len(cands))
+        pools.append((cands, labs, FIDELITY * fid + SEMANTIC * sem))
+
+    choice = [int(np.argmin(cost)) for _, _, cost in pools]
+    for _ in range(8):
+        changed = False
+        for s in range(6):
+            cands, labs, cost = pools[s]
+            others = np.array([pools[o][1][choice[o]] for o in range(6) if o != s])
+            dist = np.linalg.norm(labs[:, None, :] - others[None], axis=2) * 100
+            pen = PAIR * np.clip(DISTINCT - dist, 0, None).sum(axis=1)
+            best = int(np.argmin(cost + pen))
+            if best != choice[s]:
+                choice[s], changed = best, True
+        if not changed:
             break
-    return from_oklch(min(max(L, 0.0), 1.0), C, h)
+    return [list(pools[s][0][choice[s]]) for s in range(6)]
 
 
-def _pick(cs, dark):
-    big = [c for c in cs if c["w"] >= 0.03] or cs
-    return min(big, key=lambda c: c["L"]) if dark else max(big, key=lambda c: c["L"])
+def _accents(colors, bg, dark):
+    pool = [c for c in colors if c["C"] >= 0.05 and c["w"] >= 0.003]
+    pool.sort(key=lambda c: c["w"] ** 0.5 * c["C"], reverse=True)
+    out = []
+    for c in pool:
+        L = min(max(c["L"], 0.62), 0.82) if dark else min(max(c["L"], 0.4), 0.55)
+        rgb = _toward_contrast(from_oklch(L, min(max(c["C"], 0.08), 0.2), c["h"]), bg, dark)
+        if all(hue_distance(to_oklch(rgb)[2], to_oklch(x)[2]) > 15 for x in out):
+            out.append(rgb)
+        if len(out) == 6:
+            break
+    return out
 
 
-def candidates(cs):
-    chroma = [c for c in cs if c["C"] >= 0.04 and 0.2 <= c["L"] <= 0.95]
-    return sorted(chroma, key=lambda c: c["C"] * c["w"] ** 0.5, reverse=True)
+def _lab(rgb):
+    return rgb_to_oklab(rgb)
+
+
+def _toward_contrast(rgb, bg, dark, minimum=4.6):
+    L, C, h = to_oklch(rgb)
+    while contrast(rgb, bg) < minimum and (L < 0.95 if dark else L > 0.05):
+        L = min(0.95, L + 0.03) if dark else max(0.05, L - 0.03)
+        rgb = from_oklch(L, C, h)
+    return rgb
+
+
+def _bright(rgb, dark=True):
+    L, C, h = to_oklch(rgb)
+    if not dark:
+        return from_oklch(max(0.2, L - 0.06), min(0.3, C * 1.1), h)
+    if L >= 0.78:
+        return from_oklch(min(0.94, L + 0.04), min(0.32, max(C + 0.04, C * 1.3)), h)
+    lift = max(0.04, min(0.12, (0.92 - L) * 0.6))
+    return from_oklch(min(0.92, L + lift), min(0.30, C * 1.1), h)
+
+
+def _comment(bg, dark):
+    L, C, h = to_oklch(bg)
+    target = min(1.0, L + 0.30) if dark else max(0.0, L - 0.30)
+    rgb = from_oklch(target, 0.01, h)
+    while contrast(rgb, bg) < 3.0 and (target < 0.95 if dark else target > 0.05):
+        target = min(0.95, target + 0.05) if dark else max(0.05, target - 0.05)
+        rgb = from_oklch(target, 0.01, h)
+    return rgb
 
 
 def generate(path, mode="dark", accent=None):
     dark = mode != "light"
-    cs = clusters(path)
+    colors = dominant(path)
 
-    b = _pick(cs, dark)
-    f = _pick(cs, not dark)
-    if dark:
-        bg = from_oklch(min(max(b["L"] * 0.6, 0.08), 0.2), min(b["C"], 0.025), b["h"])
-        fg = from_oklch(min(max(f["L"], 0.84), 0.92), min(f["C"], 0.06), f["h"])
+    top = colors[:12]
+    bi = max(range(len(top)), key=lambda i: ((1 - top[i]["L"]) if dark else top[i]["L"]) + 0.6 * top[i]["w"])
+    b = top[bi]
+    if dark and b["L"] > 0.20:
+        bg = from_oklch(0.12, min(b["C"], 0.05), b["h"])
+    elif not dark and b["L"] < 0.85:
+        bg = from_oklch(0.94, min(b["C"], 0.04), b["h"])
     else:
-        bg = from_oklch(min(max(f["L"], 0.94), 0.98), min(f["C"], 0.02), f["h"])
-        fg = from_oklch(min(max(b["L"], 0.22), 0.32), min(b["C"], 0.04), b["h"])
+        bg = b["rgb"]
 
-    cands = candidates(cs)
-    chroma_level = float(np.median([c["C"] for c in cands])) if cands else 0.06
-    chroma_level = min(max(chroma_level, 0.06), 0.15)
-    base_L = 0.72 if dark else 0.5
+    order = sorted((i for i in range(len(colors)) if i != bi),
+                   key=lambda i: (colors[i]["L"] if dark else 1 - colors[i]["L"]) + 0.6 * colors[i]["w"],
+                   reverse=True)
+    fi = next((i for i in order if contrast(colors[i]["rgb"], bg) >= 7.0), None)
+    if fi is None:
+        fi = next((i for i in order if contrast(colors[i]["rgb"], bg) >= 4.5), None)
+    if fi is None:
+        lab = _lab(colors[order[0]]["rgb"])
+        fg = tuple(float(x) for x in oklab_to_rgb([0.97 if dark else 0.05, lab[1], lab[2]]))
+    else:
+        fg = colors[fi]["rgb"]
+    fg = _toward_contrast(fg, bg, dark, 7.2)
 
-    accent_choices = []
-    for c in cands[:6]:
-        rgb = _readable(max(c["L"], base_L - 0.08) if dark else min(c["L"], base_L + 0.08),
-                        max(c["C"], 0.05), c["h"], bg, dark)
-        if all(hue_distance(to_oklch(rgb)[2], to_oklch(x)[2]) > 12 for x in accent_choices):
-            accent_choices.append(rgb)
-    if not accent_choices:
-        accent_choices.append(_readable(base_L, 0.09, to_oklch(fg)[2], bg, dark))
-    accent_rgb = parse_hex(accent) if accent else accent_choices[0]
-    accent_h = to_oklch(accent_rgb)[2]
+    slots = _assign(colors, dark, _readable_range(bg, dark))
 
     named = {}
-    for name, target in HUES.items():
-        near = [c for c in cands if hue_distance(c["h"], target) <= 35]
-        if near:
-            c = max(near, key=lambda c: c["C"] * c["w"] ** 0.5)
-            L, C, h = c["L"], c["C"], hue_toward(c["h"], target, 0.3)
-        else:
-            L, C, h = base_L, chroma_level, hue_toward(target, accent_h, 0.25)
-        if name == "yellow":
-            L = max(L, base_L + 0.1) if dark else min(L, base_L)
-        L = min(max(L, 0.62), 0.86) if dark else min(max(L, 0.38), 0.55)
-        named[name] = _readable(L, max(C, 0.05), h, bg, dark)
+    for s, n in enumerate(ANSI):
+        named[n] = _toward_contrast(from_oklch(*slots[s]), bg, dark)
+    brights = {n: _toward_contrast(_bright(named[n], dark), bg, dark) for n in ANSI}
+    comment = _comment(bg, dark)
 
-    def brighter(rgb):
-        L, C, h = to_oklch(rgb)
-        return from_oklch(L + (0.06 if dark else -0.06), C * 1.08, h)
+    seen = _accents(colors, bg, dark) or [named["blue"]]
+    accent_rgb = parse_hex(accent) if accent else seen[0]
 
     r, y = to_oklch(named["red"]), to_oklch(named["yellow"])
-    orange = _readable((r[0] + y[0]) / 2, (r[1] + y[1]) / 2, hue_toward(r[2], y[2], 0.5), bg, dark)
-
+    orange = _toward_contrast(from_oklch((r[0] + y[0]) / 2, (r[1] + y[1]) / 2, hue_toward(r[2], y[2], 0.5)), bg, dark)
     toward = WHITE if dark else BLACK
-    bL, bC, bh = to_oklch(bg)
-    muted = from_oklch(bL + (0.32 if dark else -0.32), min(bC, 0.02), bh)
 
     p = {
         "accent": accent_rgb,
@@ -150,24 +249,23 @@ def generate(path, mode="dark", accent=None):
         "light_fg": mix(fg, toward, 0.15),
         "bright_fg": mix(fg, toward, 0.25),
         "dark_fg": scale(fg, 0.75) if dark else mix(fg, WHITE, 0.25),
-        "muted": muted,
+        "muted": comment,
         "selection": mix(bg, toward, 0.10),
         **named,
         "orange": orange,
         "brown": scale(orange, 0.6),
-        **{f"bright_{n}": brighter(named[n]) for n in ANSI},
+        **{f"bright_{n}": brights[n] for n in ANSI},
     }
     p["color0"] = bg
     for i, n in enumerate(ANSI, 1):
         p[f"color{i}"] = named[n]
-        p[f"color{i + 8}"] = p[f"bright_{n}"]
+        p[f"color{i + 8}"] = brights[n]
     p["color7"] = fg
-    p["color8"] = muted
-    p["color15"] = p["bright_fg"]
+    p["color8"] = comment
+    p["color15"] = _bright(fg, dark)
 
-    colors = {k: to_hex(p[k]) for k in KEYS}
-    return {"mode": "dark" if dark else "light", "colors": colors,
-            "accents": [to_hex(c) for c in accent_choices]}
+    colors_hex = {k: to_hex(p[k]) for k in KEYS}
+    return {"mode": "dark" if dark else "light", "colors": colors_hex, "accents": [to_hex(c) for c in seen]}
 
 
 def to_toml(palette):

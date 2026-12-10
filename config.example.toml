@@ -1,3 +1,4 @@
 templates = "~/.config/iris/templates"
 theme = "~/.config/iris/theme"
 wallpapers = ["~/Wallpapers"]
+exclude = []

@@ -55,6 +55,7 @@ quits.
 | `templates` | `~/.config/iris/templates` | app templates |
 | `theme` | `~/.config/iris/theme` | where rendered files and `colors.toml` go |
 | `wallpapers` | `["~/Wallpapers"]` | folders to list; imports go to the first |
+| `exclude` | `[]` | folders, files or globs to hide from the list |
 | `wallpaper_command` | auto | e.g. `["swaybg", "-i", "{path}"]` |
 
 ## Templates

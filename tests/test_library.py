@@ -26,6 +26,15 @@ class LibraryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             import_image(self.cfg, str(bad))
 
+    def test_exclude(self):
+        walls = self.cfg.wallpapers[0]
+        (walls / "skip").mkdir(parents=True)
+        image(walls / "skip" / "a.png")
+        image(walls / "keep.png")
+        image(walls / "x-8k.jpg")
+        self.cfg.exclude = [str(walls / "skip"), "*-8k.jpg"]
+        self.assertEqual([i["name"] for i in listing(self.cfg)], ["keep.png"])
+
     def test_listing_makes_thumbs(self):
         import_image(self.cfg, str(image(self.root / "a.png", size=(1200, 800))))
         items = listing(self.cfg)

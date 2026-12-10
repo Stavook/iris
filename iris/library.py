@@ -1,3 +1,4 @@
+import fnmatch
 import hashlib
 import os
 import shutil
@@ -12,6 +13,14 @@ EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 THUMB = (480, 270)
 
 
+def excluded(cfg, path):
+    p = str(path)
+    for pattern in cfg.exclude:
+        if p == pattern or p.startswith(pattern.rstrip("/") + "/") or fnmatch.fnmatch(p, pattern):
+            return True
+    return False
+
+
 def images(cfg):
     found = {}
     for root in cfg.wallpapers:
@@ -21,7 +30,7 @@ def images(cfg):
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
             for name in filenames:
                 p = Path(dirpath) / name
-                if p.suffix.lower() in EXTENSIONS:
+                if p.suffix.lower() in EXTENSIONS and not excluded(cfg, p):
                     found[str(p.resolve())] = p.stat().st_mtime
     return [Path(p) for p, _ in sorted(found.items(), key=lambda kv: kv[1], reverse=True)]
 
