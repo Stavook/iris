@@ -157,6 +157,7 @@ ShellRoot {
     FloatingWindow {
         id: win
         title: "iris"
+        onVisibleChanged: if (!visible) Qt.quit()
         implicitWidth: 1180
         implicitHeight: 720
         color: Ui.background
