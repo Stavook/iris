@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 from iris.library import import_image, listing
 from tests.helpers import image, sandbox
@@ -40,6 +41,19 @@ class LibraryTest(unittest.TestCase):
         items = listing(self.cfg)
         self.assertEqual(len(items), 1)
         self.assertTrue(items[0]["thumb"].endswith(".jpg"))
+
+    def test_listing_prunes_stale_thumbs(self):
+        a = import_image(self.cfg, str(image(self.root / "a.png")))
+        import_image(self.cfg, str(image(self.root / "b.png", colors=((1, 2, 3), (9, 9, 9)))))
+        thumbs = {i["path"]: i["thumb"] for i in listing(self.cfg)}
+        legacy = self.cfg.cache / "thumbs" / "old.jpg"
+        legacy.write_bytes(b"x")
+        a.unlink()
+        items = listing(self.cfg)
+        self.assertEqual(len(items), 1)
+        self.assertFalse(Path(thumbs[str(a)]).exists())
+        self.assertTrue(Path(items[0]["thumb"]).exists())
+        self.assertFalse(legacy.exists())
 
 
 if __name__ == "__main__":

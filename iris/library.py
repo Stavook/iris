@@ -35,10 +35,10 @@ def images(cfg):
     return [Path(p) for p, _ in sorted(found.items(), key=lambda kv: kv[1], reverse=True)]
 
 
-def thumbnail(cfg, path):
+def thumbnail(cfg, path, group="walls"):
     st = path.stat()
     key = hashlib.sha1(f"{path}:{st.st_mtime_ns}:{st.st_size}".encode()).hexdigest()[:20]
-    out = cfg.cache / "thumbs" / f"{key}.jpg"
+    out = cfg.cache / "thumbs" / group / f"{key}.jpg"
     if out.exists():
         return out
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -52,6 +52,18 @@ def thumbnail(cfg, path):
     return out
 
 
+def prune_thumbs(cfg, group, keep):
+    root = cfg.cache / "thumbs"
+    if not root.is_dir():
+        return
+    keep = {str(k) for k in keep if k}
+    stale = [p for p in root.iterdir() if p.is_file()]
+    if (root / group).is_dir():
+        stale += [p for p in (root / group).iterdir() if str(p) not in keep]
+    for p in stale:
+        p.unlink(missing_ok=True)
+
+
 def listing(cfg):
     paths = images(cfg)
 
@@ -63,7 +75,9 @@ def listing(cfg):
         return {"path": str(p), "name": p.name, "thumb": thumb}
 
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
-        return list(pool.map(entry, paths))
+        items = list(pool.map(entry, paths))
+    prune_thumbs(cfg, "walls", [i["thumb"] for i in items])
+    return items
 
 
 def _unique(dest):

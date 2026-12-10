@@ -4,7 +4,7 @@ import shutil
 import time
 from pathlib import Path
 
-from .library import thumbnail
+from .library import prune_thumbs, thumbnail
 
 
 def _root(cfg):
@@ -53,7 +53,7 @@ def _read(cfg, d):
     thumb = ""
     if wall and wall.is_file():
         try:
-            thumb = str(thumbnail(cfg, wall))
+            thumb = str(thumbnail(cfg, wall, "themes"))
         except OSError:
             pass
     return {
@@ -79,6 +79,7 @@ def listing(cfg):
                 out.append(_read(cfg, d))
             except (OSError, ValueError, KeyError):
                 continue
+    prune_thumbs(cfg, "themes", [t["thumb"] for t in out])
     return sorted(out, key=lambda t: t["saved"], reverse=True)
 
 
