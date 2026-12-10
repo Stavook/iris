@@ -1,125 +1,133 @@
-# iris
+<p align="center">
+  <img src="assets/banner.png" alt="iris: a rainbow palette drawn from a painting of the goddess Iris" width="100%">
+</p>
 
-Theme the desktop from a wallpaper: import an image, extract a palette from it,
-apply it to every app template.
+<p align="center">
+  <b>Pick a wallpaper. Get a whole desktop theme to match.</b><br>
+  <sub>Terminal, bar, launcher, editor, Discord, icons: every app takes its colors from one picture.</sub>
+</p>
 
-## Install
+---
 
-```
-./install.sh
-```
+In Greek myth Iris carried messages between the gods along the rainbow. This
+iris carries the colors of your wallpaper to every corner of your desktop.
 
-Links `iris` into `~/.local/bin` and adds a launcher entry. Needs Python with
-Pillow and numpy, and Quickshell for the window.
+Open the app, choose an image and press Enter. iris reads the picture, builds
+a balanced palette that's easy to read, writes it into each app's theme, sets
+the wallpaper and saves the result as a theme you can switch back to anytime.
 
-## Use
+## ✦ Install
 
-```
-iris gui                          the window
-iris apply x.jpg --name "dusk"    extract, apply and save as a theme
-                                  (--light, --accent '#hex', --save, --no-hooks, --no-wallpaper)
-iris apply --theme dusk           apply a saved theme
-iris apply --palette colors.toml  apply a palette file as is
-iris themes | iris remove dusk    list or delete saved themes
-iris extract x.jpg [--json]       print the palette without applying it
-iris reapply                      render the templates again with the current palette
-iris import FILE|URL ...          copy images into the first wallpaper folder
-iris pick                         choose images with the system file picker
-iris list | iris current
+```sh
+curl -fsSL https://raw.githubusercontent.com/Stavook/iris/main/install.sh | bash
 ```
 
-Applying also sets the wallpaper: through `hyprctl hyprpaper` when hyprpaper
-runs, `swww`/`awww` when their daemon runs, or `wallpaper_command` from the
-config. That change lasts until the wallpaper daemon restarts; to make it stick
-across logins, have a hook write the daemon's config from
-`$IRIS_WALLPAPER`.
+That's all. It fetches iris, installs anything missing (Python with Pillow and
+numpy, and Quickshell), adds **Iris** to your app launcher and creates a starter
+config. Run the same command again to update.
 
-Saved themes live in `~/.local/share/iris/themes/<name>/`: `theme.json` with
-the palette and a copy of the wallpaper, so a theme still works after the
-original image is gone.
+From a clone, `./install.sh` does the same thing.
 
-The window has two lists, wallpapers and saved themes; Tab switches between
-them. Arrows or hjkl move. On a wallpaper, Enter asks for a name, then
-applies and saves the theme (Esc cancels); `m` switches dark/light and `a`/`A`
-cycle the accent candidates first. On a saved theme, Enter applies it and
-Delete (or `x`) twice removes it. `i` opens the system file picker to import
-images (dropping files on the window works too), `r` rescans, Esc or `q`
-quits.
+## ✦ Use
 
-## Config
+Open **Iris** from your launcher. The window has two lists, your wallpapers
+and your saved themes.
 
-`~/.config/iris/config.toml` (see `config.example.toml`):
+| key | does |
+|---|---|
+| <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> or <kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd> | move |
+| <kbd>Tab</kbd> | switch between wallpapers and themes |
+| <kbd>Enter</kbd> | on a wallpaper: name it, then apply and save the theme · on a theme: apply it |
+| <kbd>m</kbd> | dark or light |
+| <kbd>a</kbd> / <kbd>A</kbd> | try the next or previous accent color |
+| <kbd>i</kbd> | import images with the system file picker (dropping files on the window works too) |
+| <kbd>x</kbd> or <kbd>Delete</kbd> twice | remove a saved theme |
+| <kbd>r</kbd> | rescan the wallpaper folders |
+| <kbd>Esc</kbd> or <kbd>q</kbd> | close |
 
-| key | default | |
-|---|---|---|
-| `templates` | `~/.config/iris/templates` | app templates |
-| `theme` | `~/.config/iris/theme` | where rendered files and `colors.toml` go |
-| `wallpapers` | `["~/Wallpapers"]` | folders to list; imports go to the first |
-| `exclude` | `[]` | folders, files or globs to hide from the list |
-| `wallpaper_command` | auto | e.g. `["swaybg", "-i", "{path}"]` |
+Saved themes keep their own copy of the wallpaper, so a theme still works after
+the original image is gone.
 
-## Templates
+The wallpaper is set through hyprpaper, swww or awww, whichever is running, or
+through a command of your choice.
 
-Each app is a folder in `templates/` with a `config.json`:
+## ✦ Configure
+
+`~/.config/iris/config.toml`
+
+```toml
+templates = "~/.config/iris/templates"
+theme = "~/.config/iris/theme"
+wallpapers = ["~/Wallpapers", "~/Pictures"]
+exclude = ["~/Pictures/screenshot-*"]
+```
+
+| key | what it is |
+|---|---|
+| `templates` | your app templates |
+| `theme` | where rendered themes and `colors.toml` are written |
+| `wallpapers` | folders to show; imported images go into the first |
+| `exclude` | folders, files or globs to hide |
+| `wallpaper_command` | optional, e.g. `["swaybg", "-i", "{path}"]` |
+
+## ✦ Templates
+
+Each app is a folder in `templates/` holding a template and a `config.json`:
 
 ```json
 { "template": "colors.css", "destination": "~/.config/app/colors.css" }
 ```
 
-The template is rendered to `theme/<app>-<template>`, the destination becomes a
-symlink to it (a real file already there is kept as `.bak`), and an optional
-`post-apply.sh` in the folder runs afterwards. Hooks run in parallel with
-`IRIS_THEME_DIR`, `IRIS_WALLPAPER` and `IRIS_MODE` set; their output goes to
-`~/.local/state/iris/hooks/<app>.log`. A plain file at the top of `templates/`
-is rendered to `theme/<name>` with no link; one named like a built-in
-(`vencord.theme.css`) replaces it.
+When a theme is applied, the template is rendered into the theme folder and
+`destination` becomes a link to it. If a real file is already there, it's kept
+as `.bak`. If the folder has a `post-apply.sh`, it runs afterwards, for example
+to reload the app. Hooks get `IRIS_THEME_DIR`, `IRIS_WALLPAPER` and
+`IRIS_MODE`, and their output goes to `~/.local/state/iris/hooks/`.
 
-Placeholders, for any palette key:
+Write colors as placeholders:
 
-| | output |
+| placeholder | becomes |
 |---|---|
 | `{accent}` | `#ac6768` |
 | `{accent.strip}` | `ac6768` |
 | `{accent.rgb}` | `172,103,104` |
 | `{accent.rgba:0.5}` | `172,103,104,0.5` |
-| `{accent.yaru}` | nearest Yaru icon variant, e.g. `Yaru-red` |
+| `{accent.yaru}` | closest Yaru icon theme, e.g. `Yaru-red` |
 | `{mode}` | `dark` or `light` |
 
-Anything else in braces is left as is.
+<details>
+<summary>All palette keys</summary>
 
-Palette keys: `accent cursor foreground background selection_foreground
-selection_background bg lighter_bg dark_bg darker_bg fg light_fg bright_fg
-dark_fg muted selection red green yellow blue magenta cyan orange brown`, the
-`bright_` versions of the six hues, and `color0`–`color15`.
+`accent` `cursor` `foreground` `background` `selection_foreground`
+`selection_background` `bg` `lighter_bg` `dark_bg` `darker_bg` `fg`
+`light_fg` `bright_fg` `dark_fg` `muted` `selection` `red` `green` `yellow`
+`blue` `magenta` `cyan` `orange` `brown`, the `bright_` version of each of the
+six hues, and `color0` to `color15`.
 
-## How the palette is made
+</details>
 
-1. The image is scaled to 400px and sampled; saturated pixels count up to four
-   times, so small vivid details survive. Median cut in OKLab gives 48
-   dominant colors with their coverage.
-2. Background: the darkest (or, for light, lightest) well-covered color,
-   pushed to a usable lightness if it is mid-grey. Foreground: the opposite
-   end, lifted until it reads at 7:1.
-3. The six ANSI colors are chosen together. Each slot gets candidates made from
-   the image's colors, each nudged a little or a lot toward the slot's hue,
-   at a few lightness and chroma levels inside the range that reads at 4.5:1 on
-   this background. A candidate's cost is how far it is from any color in the
-   image, how far from its hue (red should be reddish), and how close it is to
-   the other five slots; the slots are refined against each other until
-   nothing improves.
-4. Bright colors, the comment grey and the derived shades follow from those.
-   The accent is the image's most salient color (coverage and chroma); the
-   window offers the next few as alternatives.
+A Vesktop theme comes built in.
 
-`tools/bench.py` scores palettes on readability, distinctness, closeness to
-the image and hue meaning:
+## ✦ How the colors are chosen
 
-```
-python3 tools/bench.py list-of-images.txt [--light]
-```
+1. **Listen to the image.** It's sampled in OKLab, a color space that matches
+   how we see, and vivid pixels count extra, so a small red flower isn't lost
+   in a grey sky.
+2. **Find the ground.** The background comes from the image's darkest
+   well-covered color (its lightest, for light themes). The text color comes
+   from the other end and is lifted until it's comfortable to read.
+3. **Choose the six colors together.** Red, green, yellow, blue, magenta and
+   cyan are picked as one set. Each should look like it belongs in the
+   picture, still read as its own hue, stay readable on the background and
+   stand apart from the other five.
+4. **Fill in the rest.** Bright colors, greys and shades follow from those. The
+   accent is the image's most striking color, and the window offers the next
+   few to choose from.
 
-## Tests
+## ✦ Credits
 
-```
-python3 -m unittest discover -s tests -t .
-```
+The banner is *Iris, Goddess of the Rainbow* from the *Goddesses of the Greeks
+and Romans* card series (Wm. S. Kimball & Co., 1889), in The Metropolitan
+Museum of Art, released into the public domain (CC0). The palette around it was
+extracted by iris.
+
