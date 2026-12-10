@@ -14,12 +14,27 @@ ShellRoot {
     property int accentIndex: 0
     property bool light: false
     property string currentWall: ""
-    property string status: ""
+    property string status: "press ? for keybinds"
+    property bool help: false
     property bool busy: false
     property bool naming: false
     property string pendingDelete: ""
     property int wallIndex: 0
     property int themeIndex: 0
+
+    readonly property var binds: [
+        ["\u2190 \u2191 \u2193 \u2192  h j k l", "move"],
+        ["tab", "wallpapers / themes"],
+        ["enter", "apply, naming a new theme first"],
+        ["m", "dark / light"],
+        ["a  A", "next / previous accent"],
+        ["i", "import images"],
+        ["drop files", "import images"],
+        ["x  del", "delete theme, press twice"],
+        ["r", "rescan"],
+        ["?", "keybinds"],
+        ["esc  q", "close"]
+    ]
 
     readonly property var items: view === "walls" ? walls : saved
     readonly property var selected: grid.currentIndex >= 0 && grid.currentIndex < items.length ? items[grid.currentIndex] : null
@@ -288,7 +303,14 @@ ShellRoot {
 
             Keys.onPressed: e => {
                 const k = e.key;
-                if (k === Qt.Key_Escape || k === Qt.Key_Q) Qt.quit();
+                const isHelp = k === Qt.Key_Question || k === Qt.Key_F1 || e.text === "?";
+                if (root.help) {
+                    if (isHelp || k === Qt.Key_Escape || k === Qt.Key_Q) root.help = false;
+                    e.accepted = true;
+                    return;
+                }
+                if (isHelp) root.help = true;
+                else if (k === Qt.Key_Escape || k === Qt.Key_Q) Qt.quit();
                 else if (k === Qt.Key_Tab || k === Qt.Key_Backtab) root.switchView();
                 else if (k === Qt.Key_Return || k === Qt.Key_Enter) root.startApply();
                 else if (k === Qt.Key_M) root.setLight(!root.light);
@@ -635,6 +657,11 @@ ShellRoot {
                             }
                             Item { Layout.fillWidth: true }
                             Button {
+                                text: "?"
+                                active: root.help
+                                onClicked: root.help = !root.help
+                            }
+                            Button {
                                 text: "import"
                                 onClicked: if (!pickProc.running) { root.say("choose images"); pickProc.running = true; }
                             }
@@ -653,6 +680,82 @@ ShellRoot {
                             font.pixelSize: Ui.small
                             color: root.status.startsWith("errors") || root.status.includes("failed") ? Ui.red : Ui.muted
                         }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: root.help
+            color: Qt.rgba(0, 0, 0, 0.55)
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.help = false
+            }
+
+            Frame {
+                anchors.centerIn: parent
+                width: helpCol.implicitWidth + 2 * padding + Ui.shadow + 2 * Ui.border
+                height: helpCol.implicitHeight + 2 * padding + Ui.shadow + 2 * Ui.border
+                padding: 20
+
+                MouseArea { anchors.fill: parent }
+
+                Column {
+                    id: helpCol
+                    spacing: 8
+
+                    Text {
+                        text: "keybinds"
+                        font.family: Ui.font
+                        font.pixelSize: Ui.fontSize
+                        font.bold: true
+                        color: Ui.accent
+                        bottomPadding: 6
+                    }
+
+                    Repeater {
+                        model: root.binds
+                        delegate: Row {
+                            required property var modelData
+                            spacing: 16
+
+                            Rectangle {
+                                width: 190
+                                height: 24
+                                color: Ui.surface
+                                border.width: Ui.border
+                                border.color: Ui.muted
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 8
+                                    text: modelData[0]
+                                    font.family: Ui.font
+                                    font.pixelSize: Ui.small
+                                    color: Ui.foreground
+                                }
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData[1]
+                                font.family: Ui.font
+                                font.pixelSize: Ui.fontSize
+                                color: Ui.foreground
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "? or esc to close"
+                        font.family: Ui.font
+                        font.pixelSize: Ui.small
+                        color: Ui.muted
+                        topPadding: 6
                     }
                 }
             }
