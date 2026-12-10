@@ -21,7 +21,7 @@ echo "linked $BIN/iris"
 cat > "$APPS/iris.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=iris
+Name=Iris
 Comment=Theme the desktop from a wallpaper
 Exec=$BIN/iris gui
 Icon=preferences-desktop-color
