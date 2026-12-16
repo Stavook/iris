@@ -4,6 +4,8 @@
 
 <p align="center"><b>Pick a wallpaper. Get a whole desktop theme to match.</b></p>
 
+<p align="center">Iris, goddess of the rainbow, draws the colors out of an image<br>and paints them across every app you use.</p>
+
 ## Install
 
 ```sh
