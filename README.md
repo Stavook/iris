@@ -6,11 +6,11 @@
 
 <p align="center"><b>Pick a wallpaper. Get a whole desktop theme to match.</b></p>
 
-<p align="center">A small Linux app that pulls a color palette from any image<br>and applies it to your apps through templates.</p>
+<p align="center">A small Linux app that pulls a color palette from any image<br>and applies it to the apps you choose.</p>
 
 <p align="center">
   <img src="assets/wallpapers.webp" alt="choosing a wallpaper and previewing its palette" width="49%">
-  <img src="assets/themes.webp" alt="saved themes" width="49%">
+  <img src="assets/apps.webp" alt="choosing which apps to theme" width="49%">
 </p>
 
 ## Works on
@@ -19,6 +19,14 @@ Arch Linux and Arch-based distros, on Wayland. Built for Hyprland.
 
 Sets the wallpaper through hyprpaper, swww or awww, or any command you configure.
 
+## Apps
+
+kitty, Hyprland, GTK 3 and 4, Qt 6, KDE, icon theme, Zen Browser, Vesktop, Obsidian, LocalSend, cava, MangoHud, Herdr.
+
+All off until you turn them on in the **apps** tab. Turning one off puts your old config back.
+
+For anything else, drop a file in `~/.config/iris/templates` with placeholders like `{background}`, `{accent}` or `{color4}`. Iris fills it in and writes it to `~/.config/iris/theme`.
+
 ## Install
 
 ```sh
@@ -26,3 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/Stavook/iris/main/install.sh | bash
 ```
 
 Then open **Iris** from your launcher and press <kbd>?</kbd> for the keybinds.
+
+## License
+
+[MIT](LICENSE)
