@@ -10,6 +10,8 @@ ShellRoot {
     property string view: "walls"
     property var walls: []
     property var saved: []
+    property var apps: []
+    property var toggles: []
     property var preview: null
     property int accentIndex: 0
     property bool light: false
@@ -21,11 +23,13 @@ ShellRoot {
     property string pendingDelete: ""
     property int wallIndex: 0
     property int themeIndex: 0
+    property int appIndex: 0
 
     readonly property var binds: [
         ["\u2190 \u2191 \u2193 \u2192  h j k l", "move"],
-        ["tab", "wallpapers / themes"],
+        ["tab", "wallpapers / themes / apps"],
         ["enter", "apply, naming a new theme first"],
+        ["space  enter", "turn an app on / off"],
         ["m", "dark / light"],
         ["a  A", "next / previous accent"],
         ["i", "import images"],
@@ -36,8 +40,9 @@ ShellRoot {
         ["esc  q", "close"]
     ]
 
-    readonly property var items: view === "walls" ? walls : saved
-    readonly property var selected: grid.currentIndex >= 0 && grid.currentIndex < items.length ? items[grid.currentIndex] : null
+    readonly property var items: view === "themes" ? saved : walls
+    readonly property var app: view === "apps" && appIndex < apps.length ? apps[appIndex] : null
+    readonly property var selected: view !== "apps" && grid.currentIndex >= 0 && grid.currentIndex < items.length ? items[grid.currentIndex] : null
     readonly property var accents: preview ? preview.accents : []
     readonly property string accent: accents.length ? accents[Math.min(accentIndex, accents.length - 1)] : ""
     readonly property string previewImage: selected && selected.thumb ? "file://" + selected.thumb : ""
@@ -46,11 +51,20 @@ ShellRoot {
     function refreshWalls() { if (!listProc.running) listProc.running = true; }
     function refreshThemes() { if (!themesProc.running) themesProc.running = true; }
 
+    function refreshApps() { if (!appsProc.running) appsProc.running = true; }
+
     function updatePreview() {
         pendingDelete = "";
+        if (view === "apps") {
+            extractTimer.stop();
+            extractProc.running = false;
+            preview = Ui.c.accent ? { mode: "", colors: Ui.c, accents: [Ui.c.accent] } : null;
+            accentIndex = 0;
+            return;
+        }
         if (view === "themes") {
             extractTimer.stop();
-            if (!selected) { preview = null; return; }
+            if (!selected || !selected.colors) { preview = null; return; }
             preview = { mode: selected.mode, colors: selected.colors, accents: [selected.colors.accent] };
             accentIndex = 0;
         } else {
@@ -58,11 +72,42 @@ ShellRoot {
         }
     }
 
-    function switchView() {
-        if (naming) return;
-        if (view === "walls") { wallIndex = grid.currentIndex; view = "themes"; grid.currentIndex = Math.min(themeIndex, saved.length - 1); }
-        else { themeIndex = grid.currentIndex; view = "walls"; grid.currentIndex = Math.min(wallIndex, walls.length - 1); }
+    function setView(v) {
+        if (naming || v === view) return;
+        if (view === "walls") wallIndex = grid.currentIndex;
+        else if (view === "themes") themeIndex = grid.currentIndex;
+        view = v;
+        if (v === "walls") grid.currentIndex = Math.min(wallIndex, walls.length - 1);
+        else if (v === "themes") grid.currentIndex = Math.min(themeIndex, saved.length - 1);
         updatePreview();
+    }
+
+    function cycleView(step) {
+        const order = ["walls", "themes", "apps"];
+        setView(order[(order.indexOf(view) + step + order.length) % order.length]);
+    }
+
+    function moveApp(step) {
+        if (apps.length) appIndex = Math.max(0, Math.min(apps.length - 1, appIndex + step));
+    }
+
+    function toggleApp(i) {
+        if (i < 0 || i >= apps.length) return;
+        const on = !apps[i].enabled;
+        const next = apps.slice();
+        next[i] = Object.assign({}, apps[i], { enabled: on });
+        apps = next;
+        toggles = toggles.concat([{ name: apps[i].name, label: apps[i].label, on: on }]);
+        nextToggle();
+    }
+
+    function nextToggle() {
+        if (toggleProc.running || !toggles.length) return;
+        toggleProc.item = toggles[0];
+        toggles = toggles.slice(1);
+        toggleProc.command = [bin, toggleProc.item.on ? "enable" : "disable", toggleProc.item.name, "--json"];
+        say((toggleProc.item.on ? "turning on " : "turning off ") + toggleProc.item.label);
+        toggleProc.running = true;
     }
 
     function stem(name) {
@@ -145,6 +190,7 @@ ShellRoot {
                 try {
                     const d = JSON.parse(text);
                     if (d.colors) Ui.c = d.colors;
+                    if (root.view === "apps") root.updatePreview();
                     root.currentWall = d.wallpaper ?? "";
                 } catch (e) {}
             }
@@ -193,6 +239,49 @@ ShellRoot {
         }
     }
 
+    Process {
+        id: appsProc
+        running: true
+        command: [root.bin, "apps", "--json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (toggleProc.running || root.toggles.length) return;
+                try {
+                    root.apps = JSON.parse(text);
+                    root.appIndex = Math.max(0, Math.min(root.appIndex, root.apps.length - 1));
+                } catch (e) {
+                    root.say("could not list apps");
+                }
+            }
+        }
+    }
+
+    Process {
+        id: toggleProc
+        property var item: null
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const r = JSON.parse(text);
+                    const failed = Object.entries(r.hooks).filter(([n, s]) => s !== 0 && s !== "running").map(([n]) => n);
+                    if (r.errors.length) root.say("errors: " + r.errors.join(", "));
+                    else if (failed.length) root.say("hook failed: " + failed.join(", "));
+                    else if (toggleProc.item.on && !Ui.c.accent) root.say(toggleProc.item.label + " on, apply a theme to color it");
+                    else root.say(toggleProc.item.label + (toggleProc.item.on ? " on" : " off"));
+                } catch (e) {
+                    root.say("toggle failed");
+                }
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: if (text.trim() !== "") root.say("errors: " + text.trim())
+        }
+        onExited: {
+            if (root.toggles.length) Qt.callLater(root.nextToggle);
+            else Qt.callLater(root.refreshApps);
+        }
+    }
+
     Timer {
         id: extractTimer
         interval: 120
@@ -231,6 +320,7 @@ ShellRoot {
                     const failed = Object.entries(r.hooks).filter(([n, s]) => s !== 0 && s !== "running").map(([n]) => n);
                     if (r.errors.length) root.say("errors: " + r.errors.join(", "));
                     else if (failed.length) root.say("applied, hooks failed: " + failed.join(", "));
+                    else if (!root.apps.some(a => a.enabled)) root.say("applied, turn on some apps in the apps tab");
                     else root.say("applied");
                 } catch (e) {
                     root.say("apply failed");
@@ -252,7 +342,7 @@ ShellRoot {
                 root.say(lines.length ? "imported " + lines.length : "nothing imported");
                 if (lines.length) {
                     listProc.select = lines[lines.length - 1];
-                    if (root.view !== "walls") root.switchView();
+                    root.setView("walls");
                 }
                 root.refreshWalls();
             }
@@ -311,12 +401,17 @@ ShellRoot {
                 }
                 if (isHelp) root.help = true;
                 else if (k === Qt.Key_Escape || k === Qt.Key_Q) Qt.quit();
-                else if (k === Qt.Key_Tab || k === Qt.Key_Backtab) root.switchView();
+                else if (k === Qt.Key_Tab) root.cycleView(1);
+                else if (k === Qt.Key_Backtab) root.cycleView(-1);
+                else if (root.view === "apps" && (k === Qt.Key_Space || k === Qt.Key_Return || k === Qt.Key_Enter)) root.toggleApp(root.appIndex);
+                else if (root.view === "apps" && (k === Qt.Key_K || k === Qt.Key_Up)) root.moveApp(-1);
+                else if (root.view === "apps" && (k === Qt.Key_J || k === Qt.Key_Down)) root.moveApp(1);
+                else if (root.view === "apps" && [Qt.Key_H, Qt.Key_L, Qt.Key_Left, Qt.Key_Right].includes(k)) {}
                 else if (k === Qt.Key_Return || k === Qt.Key_Enter) root.startApply();
                 else if (k === Qt.Key_M) root.setLight(!root.light);
                 else if (k === Qt.Key_A) root.cycleAccent(e.modifiers & Qt.ShiftModifier ? -1 : 1);
                 else if (k === Qt.Key_I) { if (!pickProc.running) { root.say("choose images"); pickProc.running = true; } }
-                else if (k === Qt.Key_R) { root.refreshWalls(); root.refreshThemes(); }
+                else if (k === Qt.Key_R) { root.refreshWalls(); root.refreshThemes(); root.refreshApps(); }
                 else if (k === Qt.Key_Delete || k === Qt.Key_X) root.askDelete();
                 else if (k === Qt.Key_H || k === Qt.Key_Left) grid.moveCurrentIndexLeft();
                 else if (k === Qt.Key_L || k === Qt.Key_Right) grid.moveCurrentIndexRight();
@@ -344,17 +439,106 @@ ShellRoot {
                             Button {
                                 text: "wallpapers"
                                 active: root.view === "walls"
-                                onClicked: if (root.view !== "walls") root.switchView()
+                                onClicked: root.setView("walls")
                             }
                             Button {
                                 text: "themes"
                                 active: root.view === "themes"
-                                onClicked: if (root.view !== "themes") root.switchView()
+                                onClicked: root.setView("themes")
+                            }
+                            Button {
+                                text: "apps"
+                                active: root.view === "apps"
+                                onClicked: root.setView("apps")
+                            }
+                        }
+
+                        ListView {
+                            id: appList
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            visible: root.view === "apps"
+                            clip: true
+                            spacing: 4
+                            model: root.apps.length
+                            currentIndex: root.appIndex
+                            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                            highlightFollowsCurrentItem: false
+                            keyNavigationEnabled: false
+                            boundsBehavior: Flickable.StopAtBounds
+
+                            delegate: Rectangle {
+                                id: appRow
+                                required property int index
+                                readonly property var info: root.apps[index] ?? ({})
+                                readonly property bool sel: index === root.appIndex
+                                width: ListView.view.width
+                                height: 34
+                                color: sel ? Ui.surface : "transparent"
+                                border.width: Ui.border
+                                border.color: sel ? Ui.accent : Ui.muted
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: root.appIndex = appRow.index
+                                }
+
+                                Text {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 10
+                                    anchors.right: hint.left
+                                    anchors.rightMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: appRow.info.label ?? ""
+                                    elide: Text.ElideRight
+                                    font.family: Ui.font
+                                    font.pixelSize: Ui.fontSize
+                                    color: appRow.info.installed ? Ui.foreground : Ui.muted
+                                }
+
+                                Text {
+                                    id: hint
+                                    anchors.right: toggle.left
+                                    anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: !appRow.info.installed ? "not installed" : appRow.info.builtin ? "" : "your template"
+                                    font.family: Ui.font
+                                    font.pixelSize: Ui.small
+                                    color: Ui.muted
+                                }
+
+                                Rectangle {
+                                    id: toggle
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 40
+                                    height: 20
+                                    color: appRow.info.enabled ? Ui.accent : "transparent"
+                                    border.width: Ui.border
+                                    border.color: appRow.info.enabled ? Ui.accent : Ui.muted
+
+                                    Rectangle {
+                                        x: appRow.info.enabled ? parent.width - width - 4 : 4
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 14
+                                        height: 12
+                                        color: appRow.info.enabled ? Ui.background : Ui.muted
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        anchors.margins: -6
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: { root.appIndex = appRow.index; root.toggleApp(appRow.index); }
+                                    }
+                                }
                             }
                         }
 
                         GridView {
                             id: grid
+                            visible: root.view !== "apps"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
@@ -465,6 +649,7 @@ ShellRoot {
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.preferredHeight: width * 9 / 16
+                            visible: root.view !== "apps"
                             color: root.preview ? root.preview.colors.background : Ui.surface
                             border.width: Ui.border
                             border.color: Ui.muted
@@ -480,7 +665,7 @@ ShellRoot {
 
                         Text {
                             Layout.fillWidth: true
-                            text: root.selected ? root.selected.name : ""
+                            text: root.app ? root.app.label : root.selected ? root.selected.name : ""
                             elide: Text.ElideMiddle
                             font.family: Ui.font
                             font.pixelSize: Ui.fontSize
@@ -563,6 +748,26 @@ ShellRoot {
                                     }
                                 }
                             }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: root.app !== null && root.app.target !== ""
+                            text: root.app ? root.app.target : ""
+                            wrapMode: Text.WrapAnywhere
+                            font.family: Ui.font
+                            font.pixelSize: Ui.small
+                            color: Ui.muted
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: root.app !== null && root.app.note !== ""
+                            text: root.app ? root.app.note : ""
+                            wrapMode: Text.WordWrap
+                            font.family: Ui.font
+                            font.pixelSize: Ui.small
+                            color: Ui.foreground
                         }
 
                         Text {
@@ -662,10 +867,17 @@ ShellRoot {
                                 onClicked: root.help = !root.help
                             }
                             Button {
+                                visible: root.view !== "apps"
                                 text: "import"
                                 onClicked: if (!pickProc.running) { root.say("choose images"); pickProc.running = true; }
                             }
                             Button {
+                                visible: root.view === "apps"
+                                text: root.app && root.app.enabled ? "turn off" : "turn on"
+                                onClicked: root.toggleApp(root.appIndex)
+                            }
+                            Button {
+                                visible: root.view !== "apps"
                                 text: root.busy ? "..." : root.naming ? "save" : "apply"
                                 active: root.naming
                                 onClicked: root.naming ? root.finishApply() : root.startApply()

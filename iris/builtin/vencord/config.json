@@ -1,0 +1,10 @@
+{
+  "label": "Vesktop",
+  "template": "vencord.theme.css",
+  "output": "vencord.theme.css",
+  "destination": "~/.config/vesktop/themes/iris.theme.css",
+  "detect": [
+    "vesktop"
+  ],
+  "note": "Turn on iris.theme.css under Themes in Vesktop's settings, once."
+}

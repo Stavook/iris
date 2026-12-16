@@ -1,0 +1,13 @@
+{
+  "label": "Hyprland (hyprland.lua)",
+  "template": "iris.lua",
+  "block": {
+    "file": "~/.config/hypr/hyprland.lua",
+    "text": "dofile(\"{path}\")",
+    "comment": "--"
+  },
+  "detect": [
+    "~/.config/hypr/hyprland.lua"
+  ],
+  "note": "Window borders and shadow."
+}

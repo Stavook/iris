@@ -1,0 +1,11 @@
+{
+  "label": "KDE apps",
+  "template": "Iris.colors",
+  "destination": "~/.local/share/color-schemes/Iris.colors",
+  "detect": [
+    "dolphin",
+    "plasmashell",
+    "kwriteconfig6"
+  ],
+  "note": "Dolphin and other KDE apps. Open apps pick it up when restarted."
+}

@@ -2,15 +2,18 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import apps as registry
+from . import edit
 from .palette import to_toml
 from .render import render
 from .wallpaper import set_wallpaper
 
-BUILTIN = Path(__file__).parent / "builtin"
+PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
 
 @dataclass
@@ -44,18 +47,52 @@ def _link(target, dest, result):
     result.linked.append(str(dest))
 
 
-def _apps(templates):
-    if not templates.is_dir():
-        return [], []
-    apps, files = [], []
-    for entry in sorted(templates.iterdir()):
-        if entry.name.startswith("."):
+def _unlink(target, dest):
+    if dest.is_symlink() and os.readlink(dest) == str(target):
+        dest.unlink()
+        backup = dest.with_name(dest.name + ".bak")
+        if backup.exists():
+            backup.rename(dest)
+
+
+def _render_app(app, palette, cfg, result):
+    if app.error:
+        raise ValueError(app.error)
+    out = app.output(cfg)
+    text = render(app.template.read_text(), palette)
+    _write(out, text)
+    result.rendered.append(str(out))
+    if app.destination:
+        _link(out, app.destination, result)
+    if app.block:
+        path = Path(os.path.expanduser(app.block["file"]))
+        if not path.exists() and not app.block.get("create"):
+            raise FileNotFoundError(f"{path} not found")
+        body = app.block["text"].replace("{path}", str(out)) if "text" in app.block else text
+        edit.put_block(path, body, app.block.get("comment", "#"), app.block.get("top", False))
+
+
+def _render_apps(apps, palette, cfg, result):
+    hooks = []
+    for app in apps:
+        try:
+            _render_app(app, palette, cfg, result)
+        except (OSError, KeyError, ValueError) as e:
+            result.errors.append(f"{app.name}: {e}")
             continue
-        if entry.is_dir() and (entry / "config.json").is_file():
-            apps.append(entry)
-        elif entry.is_file():
-            files.append(entry)
-    return apps, files
+        if app.hook:
+            hooks.append((app.name, app.hook))
+    return hooks
+
+
+def _hook_env(cfg, action, mode, background):
+    return {
+        "IRIS_ACTION": action,
+        "IRIS_THEME_DIR": str(cfg.theme),
+        "IRIS_STATE_DIR": str(cfg.state),
+        "IRIS_WALLPAPER": str(background or ""),
+        "IRIS_MODE": mode,
+    }
 
 
 def _wallpaper(wallpaper, theme):
@@ -83,8 +120,11 @@ def run_hooks(hooks, cfg, env_extra, timeout=20):
     procs = {}
     for name, script in hooks:
         log = open(logs / f"{name}.log", "w")
-        procs[name] = (subprocess.Popen(["bash", str(script)], stdin=subprocess.DEVNULL, stdout=log,
-                                        stderr=subprocess.STDOUT, env=env, cwd=script.parent,
+        python = script.suffix == ".py"
+        procs[name] = (subprocess.Popen([sys.executable if python else "bash", str(script)],
+                                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                        env={**env, "PYTHONPATH": str(PACKAGE_ROOT)} if python else env,
+                                        cwd=script.parent,
                                         start_new_session=True), log)
     deadline = time.monotonic() + timeout
     status = {}
@@ -106,32 +146,7 @@ def apply(palette, cfg, wallpaper=None, hooks=True, set_wall=True):
     _write(theme / "colors.toml", to_toml(palette))
     _write(theme / "colors.json", json.dumps({"mode": palette["mode"], **palette["colors"]}, indent=2) + "\n")
 
-    apps, files = _apps(cfg.templates)
-    hook_list = []
-    for app in apps:
-        try:
-            conf = json.loads((app / "config.json").read_text())
-            template = app / conf["template"]
-            out = theme / f"{app.name}-{conf['template']}"
-            _write(out, render(template.read_text(), palette))
-            result.rendered.append(str(out))
-            if conf.get("destination"):
-                _link(out, Path(os.path.expanduser(conf["destination"])), result)
-        except (OSError, KeyError, ValueError) as e:
-            result.errors.append(f"{app.name}: {e}")
-            continue
-        hook = app / "post-apply.sh"
-        if hook.is_file():
-            hook_list.append((app.name, hook))
-
-    overridden = {f.name for f in files}
-    for f in files + [b for b in sorted(BUILTIN.iterdir()) if b.name not in overridden]:
-        try:
-            out = theme / f.name
-            _write(out, render(f.read_text(), palette))
-            result.rendered.append(str(out))
-        except (OSError, UnicodeDecodeError) as e:
-            result.errors.append(f"{f.name}: {e}")
+    hook_list = _render_apps([a for a in registry.discover(cfg) if registry.enabled(a, cfg)], palette, cfg, result)
 
     cfg.state.mkdir(parents=True, exist_ok=True)
     _write(cfg.state / "current.json", json.dumps({
@@ -150,11 +165,46 @@ def apply(palette, cfg, wallpaper=None, hooks=True, set_wall=True):
             result.errors.append(f"wallpaper: {err}")
 
     if hooks and hook_list:
-        result.hooks = run_hooks(hook_list, cfg, {
-            "IRIS_THEME_DIR": str(theme),
-            "IRIS_WALLPAPER": str(bg or ""),
-            "IRIS_MODE": palette["mode"],
-        })
+        result.hooks = run_hooks(hook_list, cfg, _hook_env(cfg, "apply", palette["mode"], bg))
+    return result
+
+
+def enable(cfg, name, hooks=True):
+    apps = registry.find(cfg, name)
+    registry.choose(cfg, name, True)
+    result = Result()
+    state = current(cfg)
+    if state.get("colors"):
+        palette = {"mode": state.get("mode", "dark"), "colors": state["colors"]}
+        hook_list = _render_apps(apps, palette, cfg, result)
+        if hooks and hook_list:
+            result.hooks = run_hooks(hook_list, cfg, _hook_env(cfg, "apply", palette["mode"], state.get("background")))
+    return result
+
+
+def disable(cfg, name, hooks=True):
+    apps = registry.find(cfg, name)
+    was_on = any(registry.enabled(a, cfg) for a in apps)
+    registry.choose(cfg, name, False)
+    result = Result()
+    if not was_on:
+        return result
+    state = current(cfg)
+    hook_list = [(a.name, a.hook) for a in apps if a.hook and a.hook.name == "hook.py"]
+    for app in apps:
+        if app.error:
+            continue
+        try:
+            out = app.output(cfg)
+            if app.destination:
+                _unlink(out, app.destination)
+            if app.block:
+                edit.drop_block(Path(os.path.expanduser(app.block["file"])), app.block.get("comment", "#"))
+            out.unlink(missing_ok=True)
+        except OSError as e:
+            result.errors.append(f"{app.name}: {e}")
+    if hooks and hook_list:
+        result.hooks = run_hooks(hook_list, cfg, _hook_env(cfg, "remove", state.get("mode", "dark"), state.get("background")))
     return result
 
 

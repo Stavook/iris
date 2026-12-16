@@ -1,0 +1,147 @@
+import json
+import os
+import unittest
+from unittest import mock
+
+from iris import apps, edit
+from iris.apply import apply, disable, enable
+from iris.palette import generate
+from iris.render import PLACEHOLDER, render
+from tests.helpers import image, sandbox
+
+SAFE_HOOKS = ["zen", "obsidian", "herdr", "qt6ct", "kde-colors"]
+
+
+class AppsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp, self.root, self.cfg = sandbox()
+        self.home = self.root / "home"
+        self.home.mkdir()
+        env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+        self.patch = mock.patch.dict(os.environ, {**env, "HOME": str(self.home)}, clear=True)
+        self.patch.start()
+        self.palette = generate(image(self.root / "wall.png"))
+        self.colors = self.palette["colors"]
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    def put(self, path, text):
+        p = self.home / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        return p
+
+    def snapshot(self):
+        return {str(p.relative_to(self.home)): p.read_text() for p in self.home.rglob("*")
+                if p.is_file() and ".local/state" not in str(p)}
+
+    def state(self):
+        return {a["name"]: a["enabled"] for a in apps.listing(self.cfg)}
+
+    def test_builtins_start_off_and_touch_nothing(self):
+        self.assertFalse(any(self.state().values()))
+        res = apply(self.palette, self.cfg, hooks=False)
+        self.assertEqual(res.rendered, [])
+        self.assertEqual(self.snapshot(), {})
+
+    def test_builtin_templates_render_fully(self):
+        for app in apps.discover(self.cfg):
+            self.assertIsNone(app.error, app.name)
+            left = PLACEHOLDER.findall(render(app.template.read_text(), self.palette))
+            self.assertEqual(left, [], app.name)
+
+    def test_user_template_starts_on_and_replaces_builtin(self):
+        (self.cfg.templates / "kitty.conf").write_text("mine {accent}\n")
+        self.assertTrue(self.state()["kitty"])
+        self.assertEqual(len([a for a in apps.discover(self.cfg) if a.name == "kitty"]), 1)
+        apply(self.palette, self.cfg, hooks=False)
+        self.assertEqual((self.cfg.theme / "kitty.conf").read_text(), f"mine {self.colors['accent']}\n")
+        self.assertFalse((self.home / ".config/kitty").exists())
+        disable(self.cfg, "kitty", hooks=False)
+        self.assertFalse((self.cfg.theme / "kitty.conf").exists())
+        apply(self.palette, self.cfg, hooks=False)
+        self.assertFalse((self.cfg.theme / "kitty.conf").exists())
+
+    def test_existing_link_counts_as_on(self):
+        dest = self.home / ".config/vesktop/themes/iris.theme.css"
+        dest.parent.mkdir(parents=True)
+        dest.symlink_to(self.cfg.theme / "vencord.theme.css")
+        self.assertTrue(self.state()["vencord"])
+        disable(self.cfg, "vencord", hooks=False)
+        self.assertFalse(dest.is_symlink())
+        self.assertFalse(self.state()["vencord"])
+
+    def test_enable_before_any_theme_only_saves_the_choice(self):
+        res = enable(self.cfg, "kitty", hooks=False)
+        self.assertEqual(res.rendered, [])
+        self.assertTrue(self.state()["kitty"])
+        self.assertEqual(self.snapshot(), {})
+
+    def test_enable_then_disable_restores_files(self):
+        self.put(".config/kitty/kitty.conf", "font_size 12")
+        self.put(".config/gtk-4.0/gtk.css", "mine")
+        self.put(".config/cava/config", "[general]\nbars = 4\n")
+        self.put(".config/MangoHud/MangoHud.conf", "fps\n")
+        self.put(".config/hypr/hyprland.conf", "gaps = 1\n")
+        self.put(".config/hypr/hyprland.lua", "local a = 1\n")
+        self.put(".config/qt6ct/qt6ct.conf", "[Appearance]\ncustom_palette=false\nstyle=Fusion\n")
+        self.put(".config/kdeglobals", "[General]\nColorScheme=BreezeDark\n\n[Colors:View]\nBackgroundNormal=1,2,3\n")
+        self.put(".config/dolphinrc", "[UiSettings]\nColorScheme=BreezeDark\n")
+        self.put(".config/herdr-app/settings.json", json.dumps({"theme": "nord"}, indent=2) + "\n")
+        self.put(".config/zen/abc.default/prefs.js", "x\n")
+        self.put(".config/zen/abc.default/chrome/userChrome.css", "a {}\n")
+        self.put(".config/obsidian/obsidian.json", json.dumps({"vaults": {"1": {"path": str(self.home / "vault")}}}))
+        self.put("vault/.obsidian/appearance.json", json.dumps({"enabledCssSnippets": ["x"]}, indent=2) + "\n")
+        before = self.snapshot()
+        before[".config/kitty/kitty.conf"] += "\n"
+        apply(self.palette, self.cfg, hooks=False)
+        names = [a.name for a in apps.discover(self.cfg)]
+        for _ in range(2):
+            for name in names:
+                res = enable(self.cfg, name, hooks=name in SAFE_HOOKS)
+                self.assertEqual(res.errors, [], name)
+                self.assertTrue(all(s == 0 for s in res.hooks.values()), res.hooks)
+        on = self.snapshot()
+        accent = self.colors["accent"]
+        self.assertIn(f"include {self.cfg.theme}/kitty.conf", on[".config/kitty/kitty.conf"])
+        self.assertEqual(on[".config/kitty/kitty.conf"].count("iris start"), 1)
+        self.assertIn(accent, on[".config/gtk-4.0/gtk.css"])
+        self.assertIn("gpu_color=" + self.colors["green"][1:], on[".config/MangoHud/MangoHud.conf"])
+        self.assertIn("ColorScheme=Iris", on[".config/kdeglobals"])
+        self.assertNotIn("1,2,3", on[".config/kdeglobals"])
+        self.assertIn("custom_palette=true", on[".config/qt6ct/qt6ct.conf"])
+        self.assertEqual(json.loads(on[".config/herdr-app/settings.json"])["theme"], "iris")
+        self.assertTrue(on[".config/zen/abc.default/chrome/userChrome.css"].startswith("/* iris start */\n@import"))
+        self.assertEqual(json.loads(on["vault/.obsidian/appearance.json"])["enabledCssSnippets"], ["x", "iris"])
+        self.assertIn(accent, on["vault/.obsidian/snippets/iris.css"])
+        for name in names:
+            res = disable(self.cfg, name, hooks=name in SAFE_HOOKS)
+            self.assertEqual(res.errors, [], name)
+            self.assertTrue(all(s == 0 for s in res.hooks.values()), res.hooks)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_missing_config_is_an_error_not_a_new_file(self):
+        apply(self.palette, self.cfg, hooks=False)
+        res = enable(self.cfg, "hyprland", hooks=False)
+        self.assertTrue(res.errors)
+        self.assertFalse((self.home / ".config/hypr").exists())
+
+    def test_block_written_through_symlink(self):
+        real = self.put("dotfiles/kitty.conf", "a\n")
+        link = self.home / "kitty.conf"
+        link.symlink_to(real)
+        edit.put_block(link, "b")
+        self.assertTrue(link.is_symlink())
+        self.assertIn("b\n", real.read_text())
+        edit.drop_block(link)
+        self.assertEqual(real.read_text(), "a\n")
+
+    def test_unknown_app(self):
+        with self.assertRaises(ValueError):
+            enable(self.cfg, "nope")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -40,6 +40,7 @@ class Config:
     state: Path = field(default_factory=lambda: _xdg("XDG_STATE_HOME", ".local/state") / "iris")
     cache: Path = field(default_factory=lambda: _xdg("XDG_CACHE_HOME", ".cache") / "iris")
     data: Path = field(default_factory=lambda: _xdg("XDG_DATA_HOME", ".local/share") / "iris")
+    apps: Path = field(default_factory=lambda: _xdg("XDG_CONFIG_HOME", ".config") / "iris" / "apps.json")
     wallpaper_command: list = None
     exclude: list = field(default_factory=list)
 

@@ -1,0 +1,10 @@
+{
+  "label": "GTK 4 apps",
+  "template": "gtk.css",
+  "destination": "~/.config/gtk-4.0/gtk.css",
+  "detect": [
+    "/usr/lib/libgtk-4.so.1",
+    "/usr/lib64/libgtk-4.so.1"
+  ],
+  "note": "Open apps pick it up when restarted."
+}

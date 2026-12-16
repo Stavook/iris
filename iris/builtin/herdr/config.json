@@ -1,0 +1,9 @@
+{
+  "label": "Herdr",
+  "template": "iris.json",
+  "destination": "~/.config/herdr-app/themes/iris.json",
+  "detect": [
+    "~/.config/herdr-app",
+    "herdr-app"
+  ]
+}

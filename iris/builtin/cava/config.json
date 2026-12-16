@@ -1,0 +1,13 @@
+{
+  "label": "cava",
+  "template": "iris",
+  "destination": "~/.config/cava/themes/iris",
+  "block": {
+    "file": "~/.config/cava/config",
+    "text": "[color]\ntheme = 'iris'",
+    "create": true
+  },
+  "detect": [
+    "cava"
+  ]
+}

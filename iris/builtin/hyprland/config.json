@@ -1,0 +1,12 @@
+{
+  "label": "Hyprland (hyprland.conf)",
+  "template": "iris.conf",
+  "block": {
+    "file": "~/.config/hypr/hyprland.conf",
+    "text": "source = {path}"
+  },
+  "detect": [
+    "~/.config/hypr/hyprland.conf"
+  ],
+  "note": "Window borders and shadow."
+}

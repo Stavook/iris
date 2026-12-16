@@ -6,8 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import config, library, themes
-from .apply import apply, current
+from . import apps, config, library, themes
+from .apply import apply, current, disable, enable
 from .palette import from_toml, generate, to_toml
 from . import pick
 
@@ -114,6 +114,19 @@ def cmd_current(args, cfg):
         print(f"wallpaper  {state.get('wallpaper')}\nmode       {state.get('mode')}\naccent     {state['colors']['accent']}")
 
 
+def cmd_apps(args, cfg):
+    items = apps.listing(cfg)
+    if args.json:
+        print(json.dumps(items))
+    else:
+        for a in items:
+            print(f"{'on ' if a['enabled'] else 'off'}  {a['name']}{'' if a['installed'] else '  (not installed)'}")
+
+
+def cmd_toggle(args, cfg):
+    report(args.toggle(cfg, args.name, hooks=not args.no_hooks), args.json)
+
+
 def cmd_gui(args, cfg):
     qs = shutil.which("qs") or shutil.which("quickshell")
     if not qs:
@@ -173,6 +186,17 @@ def main(argv=None):
     p = sub.add_parser("current", help="show the applied theme")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_current)
+
+    p = sub.add_parser("apps", help="list the apps iris can theme")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_apps)
+
+    for name, toggle, text in (("enable", enable, "theme an app"), ("disable", disable, "stop theming an app and undo it")):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("name")
+        p.add_argument("--no-hooks", action="store_true")
+        p.add_argument("--json", action="store_true")
+        p.set_defaults(func=cmd_toggle, toggle=toggle)
 
     p = sub.add_parser("gui", help="open the window")
     p.set_defaults(func=cmd_gui)

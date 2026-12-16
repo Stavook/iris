@@ -1,0 +1,36 @@
+.theme-dark,
+.theme-light {
+  --background-primary: {background};
+  --background-primary-alt: {dark_bg};
+  --background-secondary: {dark_bg};
+  --background-secondary-alt: {darker_bg};
+  --background-modifier-border: {lighter_bg};
+  --background-modifier-hover: rgba({foreground.rgb}, 0.08);
+  --background-modifier-form-field: {dark_bg};
+  --titlebar-background: {dark_bg};
+  --titlebar-background-focused: {dark_bg};
+  --text-normal: {foreground};
+  --text-muted: {dark_fg};
+  --text-faint: {muted};
+  --text-accent: {accent};
+  --text-accent-hover: {bright_fg};
+  --text-on-accent: {background};
+  --text-selection: rgba({accent.rgb}, 0.35);
+  --text-highlight-bg: rgba({yellow.rgb}, 0.3);
+  --interactive-normal: {lighter_bg};
+  --interactive-hover: {muted};
+  --interactive-accent: {accent};
+  --interactive-accent-hover: {accent};
+  --link-color: {blue};
+  --link-external-color: {cyan};
+  --tag-color: {accent};
+  --tag-background: rgba({accent.rgb}, 0.15);
+  --code-background: {dark_bg};
+  --code-normal: {green};
+  --h1-color: {accent};
+  --h2-color: {blue};
+  --h3-color: {green};
+  --h4-color: {yellow};
+  --h5-color: {magenta};
+  --h6-color: {cyan};
+}

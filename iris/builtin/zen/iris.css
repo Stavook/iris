@@ -1,0 +1,27 @@
+#navigator-toolbox,
+#TabsToolbar,
+#nav-bar {
+  background-color: {background} !important;
+  color: {foreground} !important;
+}
+
+#urlbar-background {
+  background-color: {lighter_bg} !important;
+  border: 1px solid {accent} !important;
+}
+
+.tabbrowser-tab[selected="true"] .tab-background {
+  background-color: {accent} !important;
+}
+
+.tabbrowser-tab[selected="true"] .tab-label {
+  color: {background} !important;
+}
+
+.tabbrowser-tab:not([selected="true"]) .tab-background {
+  background-color: {lighter_bg} !important;
+}
+
+.tabbrowser-tab:not([selected="true"]) .tab-label {
+  color: {foreground} !important;
+}

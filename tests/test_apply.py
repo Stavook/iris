@@ -30,7 +30,6 @@ class ApplyTest(unittest.TestCase):
         c = self.palette["colors"]
         self.assertEqual(out.read_text(), f"bg={c['background']} fg={c['foreground'][1:]}\n")
         self.assertEqual((self.cfg.theme / "kitty.conf").read_text(), f"background {c['background']}\n")
-        self.assertIn(c["color4"], (self.cfg.theme / "vencord.theme.css").read_text())
         self.assertTrue((self.cfg.theme / "backgrounds" / "wall.png").is_file())
         self.assertEqual(res.hooks, {"demo": 0})
         self.assertEqual((self.root / "hook-ran").read_text().strip(), "dark")

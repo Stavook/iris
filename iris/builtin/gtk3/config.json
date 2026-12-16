@@ -1,0 +1,10 @@
+{
+  "label": "GTK 3 apps",
+  "template": "gtk.css",
+  "destination": "~/.config/gtk-3.0/gtk.css",
+  "detect": [
+    "/usr/lib/libgtk-3.so.0",
+    "/usr/lib64/libgtk-3.so.0"
+  ],
+  "note": "Open apps pick it up when restarted."
+}

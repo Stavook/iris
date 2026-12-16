@@ -1,0 +1,9 @@
+{
+  "label": "LocalSend",
+  "template": "accent",
+  "target": "LocalSend's color setting",
+  "detect": [
+    "localsend"
+  ],
+  "note": "Restarts LocalSend if it is running."
+}

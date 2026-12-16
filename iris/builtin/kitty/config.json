@@ -1,0 +1,13 @@
+{
+  "label": "kitty",
+  "template": "kitty.conf",
+  "output": "kitty.conf",
+  "block": {
+    "file": "~/.config/kitty/kitty.conf",
+    "text": "include {path}",
+    "create": true
+  },
+  "detect": [
+    "kitty"
+  ]
+}

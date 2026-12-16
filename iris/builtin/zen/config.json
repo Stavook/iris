@@ -1,0 +1,11 @@
+{
+  "label": "Zen Browser",
+  "template": "iris.css",
+  "target": "chrome/userChrome.css in each profile",
+  "detect": [
+    "zen-browser",
+    "~/.zen",
+    "~/.config/zen"
+  ],
+  "note": "Restart Zen to see it."
+}

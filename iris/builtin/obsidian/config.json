@@ -1,0 +1,9 @@
+{
+  "label": "Obsidian",
+  "template": "iris.css",
+  "target": ".obsidian/snippets/iris.css in each vault",
+  "detect": [
+    "obsidian"
+  ],
+  "note": "Adds a CSS snippet to every vault. Reload Obsidian if it is open."
+}

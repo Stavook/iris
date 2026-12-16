@@ -1,0 +1,9 @@
+{
+  "label": "Qt 6 apps (qt6ct)",
+  "template": "Iris.conf",
+  "destination": "~/.config/qt6ct/colors/Iris.conf",
+  "detect": [
+    "qt6ct"
+  ],
+  "note": "Needs QT_QPA_PLATFORMTHEME=qt6ct in your environment."
+}

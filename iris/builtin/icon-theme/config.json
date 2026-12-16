@@ -1,0 +1,11 @@
+{
+  "label": "Icon theme",
+  "template": "name",
+  "target": "GTK, KDE and qt6ct icon settings",
+  "detect": [
+    "/usr/share/icons/Yaru",
+    "/usr/share/icons/Papirus-Dark",
+    "~/.local/share/icons/Yaru"
+  ],
+  "note": "Picks the Yaru icon color closest to the accent, or Papirus without Yaru."
+}

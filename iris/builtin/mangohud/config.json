@@ -1,0 +1,11 @@
+{
+  "label": "MangoHud",
+  "template": "colors.conf",
+  "block": {
+    "file": "~/.config/MangoHud/MangoHud.conf",
+    "create": true
+  },
+  "detect": [
+    "mangohud"
+  ]
+}
