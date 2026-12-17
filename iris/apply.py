@@ -22,6 +22,7 @@ class Result:
     linked: list = field(default_factory=list)
     backed_up: list = field(default_factory=list)
     hooks: dict = field(default_factory=dict)
+    failed: dict = field(default_factory=dict)
     errors: list = field(default_factory=list)
     wallpaper: str = None
 
@@ -137,6 +138,18 @@ def run_hooks(hooks, cfg, env_extra, timeout=20):
     return status
 
 
+def _run(result, hooks, cfg, env):
+    result.hooks = run_hooks(hooks, cfg, env)
+    for name, status in result.hooks.items():
+        if status in (0, "running"):
+            continue
+        try:
+            lines = (cfg.state / "hooks" / f"{name}.log").read_text(errors="replace").strip().splitlines()
+        except OSError:
+            lines = []
+        result.failed[name] = lines[-1] if lines else f"exited {status}"
+
+
 def apply(palette, cfg, wallpaper=None, hooks=True, set_wall=True):
     result = Result()
     theme = cfg.theme
@@ -165,7 +178,7 @@ def apply(palette, cfg, wallpaper=None, hooks=True, set_wall=True):
             result.errors.append(f"wallpaper: {err}")
 
     if hooks and hook_list:
-        result.hooks = run_hooks(hook_list, cfg, _hook_env(cfg, "apply", palette["mode"], bg))
+        _run(result, hook_list, cfg, _hook_env(cfg, "apply", palette["mode"], bg))
     return result
 
 
@@ -178,7 +191,7 @@ def enable(cfg, name, hooks=True):
         palette = {"mode": state.get("mode", "dark"), "colors": state["colors"]}
         hook_list = _render_apps(apps, palette, cfg, result)
         if hooks and hook_list:
-            result.hooks = run_hooks(hook_list, cfg, _hook_env(cfg, "apply", palette["mode"], state.get("background")))
+            _run(result, hook_list, cfg, _hook_env(cfg, "apply", palette["mode"], state.get("background")))
     return result
 
 
@@ -204,7 +217,7 @@ def disable(cfg, name, hooks=True):
         except OSError as e:
             result.errors.append(f"{app.name}: {e}")
     if hooks and hook_list:
-        result.hooks = run_hooks(hook_list, cfg, _hook_env(cfg, "remove", state.get("mode", "dark"), state.get("background")))
+        _run(result, hook_list, cfg, _hook_env(cfg, "remove", state.get("mode", "dark"), state.get("background")))
     return result
 
 

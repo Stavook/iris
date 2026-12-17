@@ -5,5 +5,11 @@
   "detect": [
     "localsend"
   ],
-  "note": "Restarts LocalSend if it is running."
+  "note": "Restarts LocalSend if it is running.",
+  "needs": [
+    {
+      "file": "~/.local/share/org.localsend.localsend_app/shared_preferences.json",
+      "text": "Open LocalSend once, then apply again."
+    }
+  ]
 }

@@ -168,6 +168,23 @@ class AppsTest(unittest.TestCase):
         self.assertTrue((self.home / ".config/kitty/kitty.conf").exists())
         self.assertFalse((self.home / ".config/gtk-4.0").exists())
 
+    def needs(self, name):
+        return next(a["needs"] for a in apps.listing(self.cfg) if a["name"] == name)
+
+    def test_setup_steps_shown_until_done(self):
+        for name in ("localsend", "vencord", "qt6ct"):
+            with mock.patch.dict(os.environ, {"QT_QPA_PLATFORMTHEME": "kde"}):
+                self.assertEqual(len(self.needs(name)), 1, name)
+        self.put(".local/share/org.localsend.localsend_app/shared_preferences.json", "{}")
+        settings = self.put(".config/vesktop/settings/settings.json", json.dumps({"enabledThemes": []}))
+        self.assertEqual(self.needs("localsend"), [])
+        self.assertEqual(len(self.needs("vencord")), 1)
+        settings.write_text(json.dumps({"enabledThemes": ["iris.theme.css"]}))
+        self.assertEqual(self.needs("vencord"), [])
+        with mock.patch.dict(os.environ, {"QT_QPA_PLATFORMTHEME": "qt6ct"}):
+            self.assertEqual(self.needs("qt6ct"), [])
+        self.assertEqual(self.needs("kitty"), [])
+
     def test_missing_config_is_an_error_not_a_new_file(self):
         apply(self.palette, self.cfg, hooks=False)
         res = enable(self.cfg, "hyprland-lua", hooks=False)

@@ -114,6 +114,13 @@ ShellRoot {
         toggleProc.running = true;
     }
 
+    function problem(r) {
+        if (r.errors.length) return "errors: " + r.errors.join(", ");
+        const failed = Object.entries(r.failed);
+        if (!failed.length) return "";
+        return "failed: " + failed.map(([n, why]) => (apps.find(a => a.name === n)?.label ?? n) + ": " + why).join(", ");
+    }
+
     function stem(name) {
         const i = name.lastIndexOf(".");
         return (i > 0 ? name.slice(0, i) : name).replace(/[-_]+/g, " ");
@@ -315,9 +322,10 @@ ShellRoot {
             onStreamFinished: {
                 try {
                     const r = JSON.parse(text);
-                    const failed = Object.entries(r.hooks).filter(([n, s]) => s !== 0 && s !== "running").map(([n]) => n);
-                    if (r.errors.length) root.say("errors: " + r.errors.join(", "));
-                    else if (failed.length) root.say("hook failed: " + failed.join(", "));
+                    const steps = root.apps.find(a => a.name === toggleProc.item.name)?.needs ?? [];
+                    const problem = root.problem(r);
+                    if (problem) root.say(problem);
+                    else if (toggleProc.item.on && steps.length) root.say(toggleProc.item.label + " on, one step left: " + steps[0]);
                     else if (toggleProc.item.on && !Ui.c.accent) root.say(toggleProc.item.label + " on, apply a theme to color it");
                     else root.say(toggleProc.item.label + (toggleProc.item.on ? " on" : " off"));
                 } catch (e) {
@@ -369,9 +377,10 @@ ShellRoot {
                 root.busy = false;
                 try {
                     const r = JSON.parse(text);
-                    const failed = Object.entries(r.hooks).filter(([n, s]) => s !== 0 && s !== "running").map(([n]) => n);
-                    if (r.errors.length) root.say("errors: " + r.errors.join(", "));
-                    else if (failed.length) root.say("applied, hooks failed: " + failed.join(", "));
+                    const steps = root.apps.filter(a => a.enabled && a.needs.length).map(a => a.label);
+                    const problem = root.problem(r);
+                    if (problem) root.say(problem);
+                    else if (steps.length) root.say("applied, see the apps tab to finish " + steps.join(", "));
                     else if (!root.apps.some(a => a.enabled)) root.say("applied, turn on some apps in the apps tab");
                     else root.say("applied");
                 } catch (e) {
@@ -564,10 +573,11 @@ ShellRoot {
                                     anchors.right: toggle.left
                                     anchors.rightMargin: 12
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: !appRow.info.installed ? "not installed" : appRow.info.builtin ? "" : "your template"
+                                    readonly property bool todo: !!appRow.info.installed && !!appRow.info.enabled && appRow.info.needs.length > 0
+                                    text: !appRow.info.installed ? "not installed" : todo ? "needs a step" : appRow.info.builtin ? "" : "your template"
                                     font.family: Ui.font
                                     font.pixelSize: Ui.small
-                                    color: Ui.muted
+                                    color: todo ? Ui.accent : Ui.muted
                                 }
 
                                 Switch {
@@ -821,6 +831,32 @@ ShellRoot {
                             color: Ui.foreground
                         }
 
+                        Repeater {
+                            model: root.app ? root.app.needs : []
+                            delegate: Rectangle {
+                                id: step
+                                required property string modelData
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: stepText.implicitHeight + 16
+                                color: Ui.surface
+                                border.width: Ui.border
+                                border.color: Ui.accent
+
+                                Text {
+                                    id: stepText
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.margins: 8
+                                    text: "to do: " + step.modelData
+                                    wrapMode: Text.WordWrap
+                                    font.family: Ui.font
+                                    font.pixelSize: Ui.small
+                                    color: Ui.foreground
+                                }
+                            }
+                        }
+
                         Text {
                             visible: root.view === "walls" && root.accents.length > 1
                             text: "accent"
@@ -938,6 +974,8 @@ ShellRoot {
                         Text {
                             Layout.fillWidth: true
                             text: root.status ? "> " + root.status : ""
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 4
                             elide: Text.ElideRight
                             font.family: Ui.font
                             font.pixelSize: Ui.small

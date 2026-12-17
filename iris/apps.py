@@ -111,6 +111,29 @@ def _found(app):
         os.path.exists(os.path.expanduser(c)) if c.startswith(("~", "/")) else shutil.which(c) for c in checks)
 
 
+def _met(need):
+    if "env" in need:
+        values = [os.environ.get(need["env"])]
+    else:
+        files = need["file"] if isinstance(need["file"], list) else [need["file"]]
+        paths = [Path(os.path.expanduser(f)) for f in files]
+        if "contains" not in need:
+            return any(p.exists() for p in paths)
+        values = [p.read_text(errors="replace") for p in paths if p.is_file()]
+    return any(v is not None and any(c in v for c in need.get("contains", [""])) for v in values)
+
+
+def _needs(app):
+    out = []
+    for need in app.conf.get("needs", []):
+        try:
+            if not _met(need):
+                out.append(need["text"])
+        except (OSError, KeyError, TypeError):
+            continue
+    return out
+
+
 def listing(cfg):
     choices = _choices(cfg)
     first = not cfg.apps.exists()
@@ -126,6 +149,7 @@ def listing(cfg):
             "name": app.name,
             "label": app.conf.get("label") or known.get("label") or app.name,
             "note": app.conf.get("note", ""),
+            "needs": _needs(app),
             "target": target,
             "builtin": app.builtin,
             "installed": installed,

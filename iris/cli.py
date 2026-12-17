@@ -79,9 +79,8 @@ def report(result, as_json):
     print(f"rendered {len(result.rendered)} file(s), linked {len(result.linked)}")
     for b in result.backed_up:
         print(f"  backed up {b}")
-    for name, status in sorted(result.hooks.items()):
-        if status not in (0, "running"):
-            print(f"  hook {name} exited {status}, see {config.load().state / 'hooks' / (name + '.log')}")
+    for name, why in sorted(result.failed.items()):
+        print(f"  hook {name} failed: {why}, see {config.load().state / 'hooks' / (name + '.log')}")
     for e in result.errors:
         print(f"  error: {e}", file=sys.stderr)
     if result.wallpaper:

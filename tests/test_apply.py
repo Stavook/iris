@@ -62,6 +62,13 @@ class ApplyTest(unittest.TestCase):
         apply(self.palette, self.cfg, wallpaper=other, hooks=False)
         self.assertEqual((self.cfg.theme / "backgrounds" / "wall.png").read_bytes(), other.read_bytes())
 
+    def test_failed_hook_reports_its_last_line(self):
+        hook = self.cfg.templates / "demo" / "post-apply.sh"
+        hook.write_text("echo first\necho open it once\nexit 3\n")
+        self.assertEqual(apply(self.palette, self.cfg).failed, {"demo": "open it once"})
+        hook.write_text("exit 3\n")
+        self.assertEqual(apply(self.palette, self.cfg).failed, {"demo": "exited 3"})
+
     def test_bad_app_reported(self):
         (self.cfg.templates / "broken").mkdir()
         (self.cfg.templates / "broken" / "config.json").write_text("{}")
