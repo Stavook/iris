@@ -37,6 +37,8 @@ def cmd_apply(args, cfg):
         p = _palette(argparse.Namespace(**{**vars(args), "image": str(image) if image else None}))
         if args.name:
             themes.save(cfg, args.name, p, image)
+    if args.apps is not None:
+        apps.setup(cfg, [n for n in args.apps.split(",") if n])
     report(apply(p, cfg, wallpaper=image, hooks=not args.no_hooks, set_wall=not args.no_wallpaper), args.json)
 
 
@@ -155,6 +157,7 @@ def main(argv=None):
     p.add_argument("--save", action="store_true", help="import the image into the wallpaper folder first")
     p.add_argument("--name", help="save the theme under this name")
     p.add_argument("--theme", metavar="NAME", help="apply a saved theme")
+    p.add_argument("--apps", metavar="A,B", help="turn these apps on first, the other offered ones stay off")
     p.add_argument("--no-hooks", action="store_true")
     p.add_argument("--no-wallpaper", action="store_true", help="don't set the wallpaper")
     p.set_defaults(func=cmd_apply)

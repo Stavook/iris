@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import unittest
@@ -5,6 +7,7 @@ from unittest import mock
 
 from iris import apps, edit
 from iris.apply import apply, disable, enable
+from iris.cli import main
 from iris.palette import generate
 from iris.render import PLACEHOLDER, render
 from tests.helpers import image, sandbox
@@ -120,6 +123,50 @@ class AppsTest(unittest.TestCase):
             self.assertEqual(res.errors, [], name)
             self.assertTrue(all(s == 0 for s in res.hooks.values()), res.hooks)
         self.assertEqual(self.snapshot(), before)
+
+    def offered(self):
+        return {a["name"] for a in apps.listing(self.cfg) if a["offer"]}
+
+    def test_first_run_offers_installed_builtins_until_chosen(self):
+        self.put(".config/hypr/hyprland.lua", "local a = 1\n")
+        self.put(".config/zen/abc.default/prefs.js", "x\n")
+        (self.cfg.templates / "kitty.conf").write_text("mine {accent}\n")
+        with mock.patch("iris.apps.shutil.which", return_value=None):
+            offered = self.offered()
+            self.assertTrue({"hyprland-lua", "zen"} <= offered)
+            self.assertFalse({"kitty", "vencord", "cava"} & offered)
+            apps.setup(self.cfg, ["hyprland-lua"])
+            self.assertEqual(self.offered(), set())
+        self.assertTrue(self.state()["hyprland-lua"])
+        self.assertFalse(self.state()["zen"])
+        self.assertTrue(self.state()["kitty"])
+        self.assertFalse(json.loads(self.cfg.apps.read_text())["zen"])
+
+    def test_first_run_with_nothing_picked_asks_once(self):
+        self.put(".config/hypr/hyprland.lua", "local a = 1\n")
+        apps.setup(self.cfg, [])
+        self.assertEqual(self.offered(), set())
+        self.assertFalse(any(self.state().values()))
+
+    def test_toggling_an_app_ends_the_first_run(self):
+        self.put(".config/hypr/hyprland.lua", "local a = 1\n")
+        self.assertIn("hyprland-lua", self.offered())
+        enable(self.cfg, "zen", hooks=False)
+        self.assertEqual(self.offered(), set())
+
+    def test_setup_rejects_unknown_apps(self):
+        with self.assertRaises(ValueError):
+            apps.setup(self.cfg, ["nope"])
+        self.assertFalse(self.cfg.apps.exists())
+
+    def test_apply_with_apps_themes_them_in_one_go(self):
+        self.put(".config/hypr/hyprland.lua", "local a = 1\n")
+        with mock.patch("iris.cli.config.load", return_value=self.cfg), contextlib.redirect_stdout(io.StringIO()) as out:
+            main(["apply", str(self.root / "wall.png"), "--apps", "hyprland-lua,kitty", "--no-hooks", "--json"])
+        self.assertEqual(json.loads(out.getvalue())["errors"], [])
+        self.assertIn("dofile", (self.home / ".config/hypr/hyprland.lua").read_text())
+        self.assertTrue((self.home / ".config/kitty/kitty.conf").exists())
+        self.assertFalse((self.home / ".config/gtk-4.0").exists())
 
     def test_missing_config_is_an_error_not_a_new_file(self):
         apply(self.palette, self.cfg, hooks=False)

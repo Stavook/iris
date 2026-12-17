@@ -5,7 +5,8 @@
   "detect": [
     "/usr/share/icons/Yaru",
     "/usr/share/icons/Papirus-Dark",
-    "~/.local/share/icons/Yaru"
+    "~/.local/share/icons/Yaru",
+    "~/.local/share/icons/Papirus-Dark"
   ],
   "note": "Picks the Yaru icon color closest to the accent, or Papirus without Yaru."
 }

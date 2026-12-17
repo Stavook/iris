@@ -20,6 +20,10 @@ ShellRoot {
     property bool help: false
     property bool busy: false
     property bool naming: false
+    property var pending: null
+    property var offers: []
+    property int offerIndex: 0
+    readonly property bool choosing: offers.length > 0
     property string pendingDelete: ""
     property int wallIndex: 0
     property int themeIndex: 0
@@ -116,9 +120,9 @@ ShellRoot {
     }
 
     function startApply() {
-        if (!selected || applyProc.running) return;
+        if (!selected || applyProc.running || pending) return;
         if (view === "themes") {
-            run([bin, "apply", "--theme", selected.name, "--json"], "applying " + selected.name);
+            prepare([bin, "apply", "--theme", selected.name, "--json"], "applying " + selected.name);
             return;
         }
         nameInput.text = stem(selected.name);
@@ -134,7 +138,54 @@ ShellRoot {
         if (light) args.push("--light");
         if (accent) args.push("--accent", accent);
         cancelName();
-        run(args, "applying " + name);
+        prepare(args, "applying " + name);
+    }
+
+    function prepare(args, message) {
+        pending = { args: args, message: message };
+        busy = true;
+        say(message);
+        refreshApps();
+    }
+
+    function proceed() {
+        if (!pending || choosing) return;
+        offerIndex = 0;
+        offers = apps.filter(a => a.offer).map(a => ({ name: a.name, label: a.label, on: true }));
+        if (choosing) {
+            help = false;
+            say("choose which apps to theme");
+            keys.forceActiveFocus();
+            return;
+        }
+        const p = pending;
+        pending = null;
+        run(p.args, p.message);
+    }
+
+    function toggleOffer(i) {
+        offers = offers.map((o, n) => n === i ? Object.assign({}, o, { on: !o.on }) : o);
+    }
+
+    function toggleAllOffers() {
+        const on = !offers.every(o => o.on);
+        offers = offers.map(o => Object.assign({}, o, { on: on }));
+    }
+
+    function confirmOffers() {
+        const names = offers.filter(o => o.on).map(o => o.name);
+        const p = pending;
+        apps = apps.map(a => Object.assign({}, a, { offer: false, enabled: a.enabled || names.includes(a.name) }));
+        offers = [];
+        pending = null;
+        run(p.args.concat(["--apps", names.join(",")]), p.message);
+    }
+
+    function cancelOffers() {
+        offers = [];
+        pending = null;
+        busy = false;
+        say("not applied");
     }
 
     function cancelName() {
@@ -252,6 +303,7 @@ ShellRoot {
                 } catch (e) {
                     root.say("could not list apps");
                 }
+                root.proceed();
             }
         }
     }
@@ -327,6 +379,7 @@ ShellRoot {
                 }
                 currentProc.running = true;
                 root.refreshThemes();
+                root.refreshApps();
             }
         }
         stderr: StdioCollector {
@@ -396,6 +449,16 @@ ShellRoot {
                 const isHelp = k === Qt.Key_Question || k === Qt.Key_F1 || e.text === "?";
                 if (root.help) {
                     if (isHelp || k === Qt.Key_Escape || k === Qt.Key_Q) root.help = false;
+                    e.accepted = true;
+                    return;
+                }
+                if (root.choosing) {
+                    if (k === Qt.Key_Escape || k === Qt.Key_Q) root.cancelOffers();
+                    else if (k === Qt.Key_Return || k === Qt.Key_Enter) root.confirmOffers();
+                    else if (k === Qt.Key_Space) root.toggleOffer(root.offerIndex);
+                    else if (k === Qt.Key_A) root.toggleAllOffers();
+                    else if (k === Qt.Key_K || k === Qt.Key_Up) root.offerIndex = Math.max(0, root.offerIndex - 1);
+                    else if (k === Qt.Key_J || k === Qt.Key_Down) root.offerIndex = Math.min(root.offers.length - 1, root.offerIndex + 1);
                     e.accepted = true;
                     return;
                 }
@@ -507,24 +570,12 @@ ShellRoot {
                                     color: Ui.muted
                                 }
 
-                                Rectangle {
+                                Switch {
                                     id: toggle
                                     anchors.right: parent.right
                                     anchors.rightMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 40
-                                    height: 20
-                                    color: appRow.info.enabled ? Ui.accent : "transparent"
-                                    border.width: Ui.border
-                                    border.color: appRow.info.enabled ? Ui.accent : Ui.muted
-
-                                    Rectangle {
-                                        x: appRow.info.enabled ? parent.width - width - 4 : 4
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 14
-                                        height: 12
-                                        color: appRow.info.enabled ? Ui.background : Ui.muted
-                                    }
+                                    on: appRow.info.enabled ?? false
 
                                     MouseArea {
                                         anchors.fill: parent
@@ -892,6 +943,124 @@ ShellRoot {
                             font.pixelSize: Ui.small
                             color: root.status.startsWith("errors") || root.status.includes("failed") ? Ui.red : Ui.muted
                         }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: root.choosing
+            color: Qt.rgba(0, 0, 0, 0.55)
+
+            MouseArea { anchors.fill: parent }
+
+            Frame {
+                anchors.centerIn: parent
+                width: 460
+                height: offerCol.implicitHeight + 2 * padding + Ui.shadow + 2 * Ui.border
+                padding: 20
+
+                ColumnLayout {
+                    id: offerCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    spacing: Ui.gap
+
+                    Text {
+                        text: "apps to theme"
+                        font.family: Ui.font
+                        font.pixelSize: Ui.fontSize
+                        font.bold: true
+                        color: Ui.accent
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Iris edits the config of the apps you leave on. Turning one off later in the apps tab puts your old config back."
+                        wrapMode: Text.WordWrap
+                        font.family: Ui.font
+                        font.pixelSize: Ui.small
+                        color: Ui.foreground
+                    }
+
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.max(34, Math.min(contentHeight, win.height - 240))
+                        clip: true
+                        spacing: 4
+                        model: root.offers.length
+                        currentIndex: root.offerIndex
+                        onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                        highlightFollowsCurrentItem: false
+                        keyNavigationEnabled: false
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        delegate: Rectangle {
+                            id: offerRow
+                            required property int index
+                            readonly property var info: root.offers[index] ?? ({})
+                            readonly property bool sel: index === root.offerIndex
+                            width: ListView.view.width
+                            height: 34
+                            color: sel ? Ui.surface : "transparent"
+                            border.width: Ui.border
+                            border.color: sel ? Ui.accent : Ui.muted
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
+                                anchors.right: offerSwitch.left
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: offerRow.info.label ?? ""
+                                elide: Text.ElideRight
+                                font.family: Ui.font
+                                font.pixelSize: Ui.fontSize
+                                color: Ui.foreground
+                            }
+
+                            Switch {
+                                id: offerSwitch
+                                anchors.right: parent.right
+                                anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                on: offerRow.info.on ?? false
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: { root.offerIndex = offerRow.index; root.toggleOffer(offerRow.index); }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Button {
+                            text: root.offers.every(o => o.on) ? "none" : "all"
+                            onClicked: root.toggleAllOffers()
+                        }
+                        Item { Layout.fillWidth: true }
+                        Button {
+                            text: "cancel"
+                            onClicked: root.cancelOffers()
+                        }
+                        Button {
+                            text: "apply"
+                            active: true
+                            onClicked: root.confirmOffers()
+                        }
+                    }
+
+                    Text {
+                        text: "space on / off   a all / none   enter apply   esc cancel"
+                        font.family: Ui.font
+                        font.pixelSize: Ui.small
+                        color: Ui.muted
                     }
                 }
             }

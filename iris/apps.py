@@ -84,6 +84,15 @@ def choose(cfg, name, on):
     edit.write(cfg.apps, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
+def setup(cfg, names):
+    unknown = set(names) - {a.name for a in discover(cfg)}
+    if unknown:
+        raise ValueError(f"no app named {', '.join(sorted(unknown))}")
+    off = {a["name"]: False for a in listing(cfg) if a["offer"]}
+    data = {**off, **_choices(cfg), **{n: True for n in names}}
+    edit.write(cfg.apps, json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+
 def _linked(app, cfg):
     dest = app.destination
     return bool(dest and dest.is_symlink() and os.readlink(dest) == str(app.output(cfg)))
@@ -104,6 +113,7 @@ def _found(app):
 
 def listing(cfg):
     choices = _choices(cfg)
+    first = not cfg.apps.exists()
     info = {a.name: a.conf for a in _scan(BUILTIN, True)}
     out = {}
     for app in discover(cfg):
@@ -111,14 +121,16 @@ def listing(cfg):
             continue
         known = info.get(app.name, {})
         target = app.conf.get("destination") or (app.block or {}).get("file") or app.conf.get("target", "")
+        on, installed = enabled(app, cfg, choices), bool(_found(app))
         out[app.name] = {
             "name": app.name,
             "label": app.conf.get("label") or known.get("label") or app.name,
             "note": app.conf.get("note", ""),
             "target": target,
             "builtin": app.builtin,
-            "installed": bool(_found(app)),
-            "enabled": enabled(app, cfg, choices),
+            "installed": installed,
+            "enabled": on,
+            "offer": first and app.builtin and installed and not on and not app.error,
         }
     return sorted(out.values(), key=lambda a: (not a["installed"], a["label"].lower()))
 
