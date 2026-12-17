@@ -1,5 +1,5 @@
 {
-  "label": "Hyprland (hyprland.lua)",
+  "label": "Hyprland",
   "template": "iris.lua",
   "block": {
     "file": "~/.config/hypr/hyprland.lua",

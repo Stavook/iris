@@ -84,7 +84,6 @@ class AppsTest(unittest.TestCase):
         self.put(".config/gtk-4.0/gtk.css", "mine")
         self.put(".config/cava/config", "[general]\nbars = 4\n")
         self.put(".config/MangoHud/MangoHud.conf", "fps\n")
-        self.put(".config/hypr/hyprland.conf", "gaps = 1\n")
         self.put(".config/hypr/hyprland.lua", "local a = 1\n")
         self.put(".config/qt6ct/qt6ct.conf", "[Appearance]\ncustom_palette=false\nstyle=Fusion\n")
         self.put(".config/kdeglobals", "[General]\nColorScheme=BreezeDark\n\n[Colors:View]\nBackgroundNormal=1,2,3\n")
@@ -124,7 +123,7 @@ class AppsTest(unittest.TestCase):
 
     def test_missing_config_is_an_error_not_a_new_file(self):
         apply(self.palette, self.cfg, hooks=False)
-        res = enable(self.cfg, "hyprland", hooks=False)
+        res = enable(self.cfg, "hyprland-lua", hooks=False)
         self.assertTrue(res.errors)
         self.assertFalse((self.home / ".config/hypr").exists())
 
