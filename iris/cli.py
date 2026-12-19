@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import apps, config, library, themes
+from . import apps, config, crop, library, themes
 from .apply import apply, current, disable, enable
 from .palette import from_toml, generate, to_toml
 from . import pick
@@ -26,8 +26,13 @@ def cmd_extract(args, cfg):
 
 
 def cmd_apply(args, cfg):
+    pos = crop.position(args.crop) if args.crop is not None else None
+    screen = crop.parse_screen(args.screen) if args.screen else crop.screen()
     if args.theme:
-        p, image, _ = themes.load(cfg, args.theme)
+        p, image, saved = themes.load(cfg, args.theme)
+        if pos is None:
+            pos = saved
+        themes.recrop(cfg, args.theme, pos)
     else:
         if not args.image and not args.palette:
             sys.exit("iris apply: give an image, --palette, --theme, or both")
@@ -35,11 +40,17 @@ def cmd_apply(args, cfg):
         if args.image:
             image = library.import_image(cfg, args.image) if args.save else Path(args.image).expanduser()
         p = _palette(argparse.Namespace(**{**vars(args), "image": str(image) if image else None}))
+        key = Path(image).resolve() if image else None
+        if pos is None:
+            pos = crop.remembered(cfg).get(str(key), crop.CENTER)
+        elif key:
+            crop.remember(cfg, key, pos)
         if args.name:
-            themes.save(cfg, args.name, p, image)
+            themes.save(cfg, args.name, p, image, pos)
     if args.apps is not None:
         apps.setup(cfg, [n for n in args.apps.split(",") if n])
-    report(apply(p, cfg, wallpaper=image, hooks=not args.no_hooks, set_wall=not args.no_wallpaper), args.json)
+    report(apply(p, cfg, wallpaper=image, hooks=not args.no_hooks, set_wall=not args.no_wallpaper,
+                 crop=pos, screen=screen), args.json)
 
 
 def cmd_themes(args, cfg):
@@ -157,6 +168,8 @@ def main(argv=None):
     p.add_argument("--name", help="save the theme under this name")
     p.add_argument("--theme", metavar="NAME", help="apply a saved theme")
     p.add_argument("--apps", metavar="A,B", help="turn these apps on first, the other offered ones stay off")
+    p.add_argument("--crop", type=float, metavar="0-1", help="which part to keep when the image doesn't match the screen, 0 is the top or left")
+    p.add_argument("--screen", metavar="WxH", help="crop for this screen instead of the focused one")
     p.add_argument("--no-hooks", action="store_true")
     p.add_argument("--no-wallpaper", action="store_true", help="don't set the wallpaper")
     p.set_defaults(func=cmd_apply)

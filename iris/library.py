@@ -9,6 +9,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from .crop import CENTER, remembered
+
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 THUMB = (480, 270)
 
@@ -66,13 +68,14 @@ def prune_thumbs(cfg, group, keep):
 
 def listing(cfg):
     paths = images(cfg)
+    crops = remembered(cfg)
 
     def entry(p):
         try:
             thumb = str(thumbnail(cfg, p))
         except OSError:
             thumb = ""
-        return {"path": str(p), "name": p.name, "thumb": thumb}
+        return {"path": str(p), "name": p.name, "thumb": thumb, "crop": crops.get(str(p), CENTER)}
 
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
         items = list(pool.map(entry, paths))

@@ -4,6 +4,7 @@ import shutil
 import time
 from pathlib import Path
 
+from .crop import CENTER
 from .library import prune_thumbs, thumbnail
 
 
@@ -22,7 +23,7 @@ def _dir(cfg, name):
     return _root(cfg) / slug(name)
 
 
-def save(cfg, name, palette, wallpaper=None):
+def save(cfg, name, palette, wallpaper=None, crop=CENTER):
     name = name.strip()
     d = _dir(cfg, name)
     d.mkdir(parents=True, exist_ok=True)
@@ -41,6 +42,7 @@ def save(cfg, name, palette, wallpaper=None):
         "colors": palette["colors"],
         "accents": palette.get("accents", []),
         "wallpaper": stored.name if stored else None,
+        "crop": crop,
         "saved": int(time.time()),
     }
     (d / "theme.json").write_text(json.dumps(meta, indent=2) + "\n")
@@ -64,6 +66,7 @@ def _read(cfg, d):
         "accents": meta.get("accents", []),
         "wallpaper": str(wall) if wall and wall.is_file() else None,
         "thumb": thumb,
+        "crop": meta.get("crop", CENTER),
         "saved": meta.get("saved", 0),
     }
 
@@ -88,7 +91,15 @@ def load(cfg, name):
     if not (d / "theme.json").is_file():
         raise FileNotFoundError(f"no saved theme named {name!r}")
     t = _read(cfg, d)
-    return {"mode": t["mode"], "colors": t["colors"], "accents": t["accents"]}, t["wallpaper"], t["name"]
+    return {"mode": t["mode"], "colors": t["colors"], "accents": t["accents"]}, t["wallpaper"], t["crop"]
+
+
+def recrop(cfg, name, crop):
+    path = _dir(cfg, name) / "theme.json"
+    meta = json.loads(path.read_text())
+    if meta.get("crop", CENTER) != crop:
+        meta["crop"] = crop
+        path.write_text(json.dumps(meta, indent=2) + "\n")
 
 
 def remove(cfg, name):

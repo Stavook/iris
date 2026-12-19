@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import apps as registry
+from . import crop as cropping
 from . import edit
 from .palette import to_toml
 from .render import render
@@ -96,21 +97,30 @@ def _hook_env(cfg, action, mode, background):
     }
 
 
-def _wallpaper(wallpaper, theme):
+def _wallpaper(wallpaper, theme, crop, screen):
     backgrounds = theme / "backgrounds"
     backgrounds.mkdir(parents=True, exist_ok=True)
     if wallpaper is None:
         return None
     src = Path(wallpaper).resolve()
-    dest = backgrounds / src.name
-    for old in backgrounds.iterdir():
-        if old != dest and old.is_file():
-            old.unlink()
+    box = cropping.plan(src, screen, crop)
+    if box:
+        x, y, right, bottom = box
+        dest = backgrounds / f"{src.stem}-{right - x}x{bottom - y}-{x}-{y}{src.suffix}"
+    else:
+        dest = backgrounds / src.name
     s = src.stat()
-    if not dest.exists() or (dest.stat().st_size, dest.stat().st_mtime_ns) != (s.st_size, s.st_mtime_ns):
+    if box:
+        tmp = backgrounds / f".{dest.name}.iris-tmp"
+        cropping.cut(src, tmp, box)
+        os.replace(tmp, dest)
+    elif not dest.exists() or (dest.stat().st_size, dest.stat().st_mtime_ns) != (s.st_size, s.st_mtime_ns):
         tmp = backgrounds / f".{src.name}.iris-tmp"
         shutil.copy2(src, tmp)
         os.replace(tmp, dest)
+    for old in backgrounds.iterdir():
+        if old != dest and old.is_file():
+            old.unlink()
     return dest
 
 
@@ -150,11 +160,11 @@ def _run(result, hooks, cfg, env):
         result.failed[name] = lines[-1] if lines else f"exited {status}"
 
 
-def apply(palette, cfg, wallpaper=None, hooks=True, set_wall=True):
+def apply(palette, cfg, wallpaper=None, hooks=True, set_wall=True, crop=cropping.CENTER, screen=None):
     result = Result()
     theme = cfg.theme
     theme.mkdir(parents=True, exist_ok=True)
-    bg = _wallpaper(wallpaper, theme)
+    bg = _wallpaper(wallpaper, theme, crop, screen)
 
     _write(theme / "colors.toml", to_toml(palette))
     _write(theme / "colors.json", json.dumps({"mode": palette["mode"], **palette["colors"]}, indent=2) + "\n")

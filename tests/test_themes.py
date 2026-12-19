@@ -22,10 +22,10 @@ class ThemesTest(unittest.TestCase):
         self.assertEqual(items[0]["slug"], "dusk-city")
         self.assertTrue(items[0]["thumb"])
         self.img.unlink()
-        palette, wall, name = themes.load(self.cfg, "dusk city")
+        palette, wall, crop = themes.load(self.cfg, "dusk city")
         self.assertEqual(palette["colors"], self.palette["colors"])
         self.assertTrue(wall.endswith("/dusk-city/wall.png"))
-        self.assertEqual(name, "Dusk City")
+        self.assertEqual(crop, 0.5)
         themes.remove(self.cfg, "Dusk City")
         self.assertEqual(themes.listing(self.cfg), [])
 
