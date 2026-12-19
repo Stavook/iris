@@ -17,7 +17,7 @@
 
 Arch Linux and Arch-based distros, on Wayland. Built for Hyprland.
 
-Sets the wallpaper through hyprpaper, swww or awww, or any command you configure.
+Sets the wallpaper through hyprpaper, swww or awww, or any command you configure. When an image doesn't match your screen, drag the frame in the preview to choose which part stays visible.
 
 ## Apps
 

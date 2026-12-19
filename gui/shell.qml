@@ -36,6 +36,8 @@ ShellRoot {
         ["space  enter", "turn an app on / off"],
         ["m", "dark / light"],
         ["a  A", "next / previous accent"],
+        ["shift + move", "move the crop"],
+        ["c", "center the crop"],
         ["i", "import images"],
         ["drop files", "import images"],
         ["x  del", "delete theme, press twice"],
@@ -50,6 +52,26 @@ ShellRoot {
     readonly property var accents: preview ? preview.accents : []
     readonly property string accent: accents.length ? accents[Math.min(accentIndex, accents.length - 1)] : ""
     readonly property string previewImage: selected && selected.thumb ? "file://" + selected.thumb : ""
+
+    property var wallCrops: ({})
+    property var themeCrops: ({})
+    readonly property real crop: !selected ? 0.5 : (view === "themes" ? themeCrops[selected.slug] : wallCrops[selected.path]) ?? selected.crop ?? 0.5
+    readonly property var screenArgs: win.screen ? ["--screen", win.screen.width + "x" + win.screen.height] : []
+
+    function setCrop(v) {
+        if (!selected || busy) return;
+        const key = view === "themes" ? selected.slug : selected.path;
+        const next = Object.assign({}, view === "themes" ? themeCrops : wallCrops);
+        next[key] = Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000;
+        if (view === "themes") themeCrops = next;
+        else wallCrops = next;
+    }
+
+    function moveCrop(dx, dy) {
+        if (!selected) return;
+        if (!cropView.croppable) say("fits the screen, nothing to crop");
+        else if (cropView.vertical ? dy : dx) setCrop(crop + 0.05 * (cropView.vertical ? dy : dx));
+    }
 
     function say(text) { status = text; }
     function refreshWalls() { if (!listProc.running) listProc.running = true; }
@@ -129,7 +151,7 @@ ShellRoot {
     function startApply() {
         if (!selected || applyProc.running || pending) return;
         if (view === "themes") {
-            prepare([bin, "apply", "--theme", selected.name, "--json"], "applying " + selected.name);
+            prepare([bin, "apply", "--theme", selected.name, "--crop", crop, "--json"].concat(screenArgs), "applying " + selected.name);
             return;
         }
         nameInput.text = stem(selected.name);
@@ -141,7 +163,7 @@ ShellRoot {
     function finishApply() {
         const name = nameInput.text.trim();
         if (!name || !selected) return;
-        const args = [bin, "apply", selected.path, "--name", name, "--json"];
+        const args = [bin, "apply", selected.path, "--name", name, "--crop", crop, "--json"].concat(screenArgs);
         if (light) args.push("--light");
         if (accent) args.push("--accent", accent);
         cancelName();
@@ -286,6 +308,7 @@ ShellRoot {
                 try {
                     const prev = root.view === "themes" && root.selected ? root.selected.slug : "";
                     root.saved = JSON.parse(text);
+                    root.themeCrops = ({});
                     if (root.view === "themes") {
                         grid.currentIndex = Math.max(0, root.saved.findIndex(t => t.slug === prev));
                         root.updatePreview();
@@ -455,6 +478,7 @@ ShellRoot {
 
             Keys.onPressed: e => {
                 const k = e.key;
+                const shift = e.modifiers & Qt.ShiftModifier;
                 const isHelp = k === Qt.Key_Question || k === Qt.Key_F1 || e.text === "?";
                 if (root.help) {
                     if (isHelp || k === Qt.Key_Escape || k === Qt.Key_Q) root.help = false;
@@ -480,8 +504,13 @@ ShellRoot {
                 else if (root.view === "apps" && (k === Qt.Key_J || k === Qt.Key_Down)) root.moveApp(1);
                 else if (root.view === "apps" && [Qt.Key_H, Qt.Key_L, Qt.Key_Left, Qt.Key_Right].includes(k)) {}
                 else if (k === Qt.Key_Return || k === Qt.Key_Enter) root.startApply();
+                else if (shift && (k === Qt.Key_H || k === Qt.Key_Left)) root.moveCrop(-1, 0);
+                else if (shift && (k === Qt.Key_L || k === Qt.Key_Right)) root.moveCrop(1, 0);
+                else if (shift && (k === Qt.Key_K || k === Qt.Key_Up)) root.moveCrop(0, -1);
+                else if (shift && (k === Qt.Key_J || k === Qt.Key_Down)) root.moveCrop(0, 1);
+                else if (k === Qt.Key_C) root.setCrop(0.5);
                 else if (k === Qt.Key_M) root.setLight(!root.light);
-                else if (k === Qt.Key_A) root.cycleAccent(e.modifiers & Qt.ShiftModifier ? -1 : 1);
+                else if (k === Qt.Key_A) root.cycleAccent(shift ? -1 : 1);
                 else if (k === Qt.Key_I) { if (!pickProc.running) { root.say("choose images"); pickProc.running = true; } }
                 else if (k === Qt.Key_R) { root.refreshWalls(); root.refreshThemes(); root.refreshApps(); }
                 else if (k === Qt.Key_Delete || k === Qt.Key_X) root.askDelete();
@@ -716,11 +745,23 @@ ShellRoot {
                             border.color: Ui.muted
 
                             Image {
+                                id: previewPicture
                                 anchors.fill: parent
                                 anchors.margins: 1
                                 source: root.previewImage
-                                fillMode: Image.PreserveAspectCrop
+                                fillMode: Image.PreserveAspectFit
                                 asynchronous: true
+                            }
+
+                            CropView {
+                                id: cropView
+                                anchors.centerIn: previewPicture
+                                width: previewPicture.paintedWidth
+                                height: previewPicture.paintedHeight
+                                visible: previewPicture.status === Image.Ready && croppable
+                                screenRatio: win.screen ? win.screen.width / win.screen.height : 0
+                                position: root.crop
+                                onMoved: p => root.setCrop(p)
                             }
                         }
 
