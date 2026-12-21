@@ -1,0 +1,8 @@
+{
+  "label": "btop",
+  "template": "iris.theme",
+  "destination": "~/.config/btop/themes/iris.theme",
+  "detect": [
+    "btop"
+  ]
+}

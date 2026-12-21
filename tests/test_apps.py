@@ -12,7 +12,7 @@ from iris.palette import generate
 from iris.render import PLACEHOLDER, render
 from tests.helpers import image, sandbox
 
-SAFE_HOOKS = ["zen", "obsidian", "herdr", "qt6ct", "kde-colors"]
+SAFE_HOOKS = ["zen", "obsidian", "herdr", "qt6ct", "kde-colors", "btop"]
 
 
 class AppsTest(unittest.TestCase):
@@ -20,7 +20,12 @@ class AppsTest(unittest.TestCase):
         self.tmp, self.root, self.cfg = sandbox()
         self.home = self.root / "home"
         self.home.mkdir()
+        fake = self.root / "bin/pkill"
+        fake.parent.mkdir()
+        fake.write_text("#!/bin/sh\n")
+        fake.chmod(0o755)
         env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+        env["PATH"] = f"{fake.parent}:{env['PATH']}"
         self.patch = mock.patch.dict(os.environ, {**env, "HOME": str(self.home)}, clear=True)
         self.patch.start()
         self.palette = generate(image(self.root / "wall.png"))
@@ -87,6 +92,7 @@ class AppsTest(unittest.TestCase):
         self.put(".config/gtk-4.0/gtk.css", "mine")
         self.put(".config/cava/config", "[general]\nbars = 4\n")
         self.put(".config/MangoHud/MangoHud.conf", "fps\n")
+        self.put(".config/btop/btop.conf", 'color_theme = "nord"\ntruecolor = true\n')
         self.put(".config/hypr/hyprland.lua", "local a = 1\n")
         self.put(".config/qt6ct/qt6ct.conf", "[Appearance]\ncustom_palette=false\nstyle=Fusion\n")
         self.put(".config/kdeglobals", "[General]\nColorScheme=BreezeDark\n\n[Colors:View]\nBackgroundNormal=1,2,3\n")
@@ -111,6 +117,8 @@ class AppsTest(unittest.TestCase):
         self.assertEqual(on[".config/kitty/kitty.conf"].count("iris start"), 1)
         self.assertIn(accent, on[".config/gtk-4.0/gtk.css"])
         self.assertIn("gpu_color=" + self.colors["green"][1:], on[".config/MangoHud/MangoHud.conf"])
+        self.assertEqual(on[".config/btop/btop.conf"], 'color_theme = "iris"\ntruecolor = true\n')
+        self.assertIn(f'theme[hi_fg]="{accent}"', on[".config/btop/themes/iris.theme"])
         self.assertIn("ColorScheme=Iris", on[".config/kdeglobals"])
         self.assertNotIn("1,2,3", on[".config/kdeglobals"])
         self.assertIn("custom_palette=true", on[".config/qt6ct/qt6ct.conf"])

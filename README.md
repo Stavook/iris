@@ -21,7 +21,7 @@ Sets the wallpaper through hyprpaper, swww or awww, or any command you configure
 
 ## Apps
 
-kitty, Hyprland, GTK 3 and 4, Qt 6, KDE, icon theme, Zen Browser, Vesktop, Obsidian, LocalSend, cava, MangoHud, Herdr.
+kitty, Hyprland, GTK 3 and 4, Qt 6, KDE, icon theme, Zen Browser, Vesktop, Obsidian, LocalSend, cava, btop, MangoHud, Herdr.
 
 All off until you turn them on in the **apps** tab. Turning one off puts your old config back.
 
