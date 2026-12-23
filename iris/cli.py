@@ -68,6 +68,10 @@ def cmd_remove(args, cfg):
     themes.remove(cfg, args.name)
 
 
+def cmd_rename(args, cfg):
+    print(themes.rename(cfg, args.name, args.new))
+
+
 def cmd_pick(args, cfg):
     try:
         paths = pick.pick()
@@ -198,6 +202,11 @@ def main(argv=None):
     p = sub.add_parser("remove", help="delete a saved theme")
     p.add_argument("name")
     p.set_defaults(func=cmd_remove)
+
+    p = sub.add_parser("rename", help="rename a saved theme")
+    p.add_argument("name")
+    p.add_argument("new")
+    p.set_defaults(func=cmd_rename)
 
     p = sub.add_parser("pick", help="choose images with the system file picker")
     p.set_defaults(func=cmd_pick)

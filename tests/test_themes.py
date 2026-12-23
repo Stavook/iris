@@ -50,6 +50,23 @@ class ThemesTest(unittest.TestCase):
         apply(light, self.cfg, wallpaper=self.img, hooks=False)
         self.assertEqual(themes.applied(items, current(self.cfg)), "light")
 
+    def test_rename(self):
+        themes.save(self.cfg, "a", self.palette, self.img, 0.2)
+        themes.save(self.cfg, "b", self.palette, self.img)
+        self.assertEqual(themes.rename(self.cfg, "a", " Dusk City "), "dusk-city")
+        with self.assertRaises(FileNotFoundError):
+            themes.load(self.cfg, "a")
+        palette, wall, crop = themes.load(self.cfg, "dusk city")
+        self.assertEqual(palette["colors"], self.palette["colors"])
+        self.assertTrue(wall.endswith("/dusk-city/wall.png"))
+        self.assertEqual(crop, 0.2)
+        self.assertEqual(themes.rename(self.cfg, "dusk city", "DUSK city"), "dusk-city")
+        self.assertEqual({t["name"] for t in themes.listing(self.cfg)}, {"DUSK city", "b"})
+        for name, new, error in (("DUSK city", "B", ValueError), ("b", "!!", ValueError), ("missing", "c", FileNotFoundError)):
+            with self.assertRaises(error):
+                themes.rename(self.cfg, name, new)
+        self.assertEqual({t["name"] for t in themes.listing(self.cfg)}, {"DUSK city", "b"})
+
     def test_bad_names(self):
         with self.assertRaises(ValueError):
             themes.save(self.cfg, "  !! ", self.palette)

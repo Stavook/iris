@@ -108,6 +108,20 @@ def recrop(cfg, name, crop):
         path.write_text(json.dumps(meta, indent=2) + "\n")
 
 
+def rename(cfg, name, new):
+    d, dest = _dir(cfg, name), _dir(cfg, new)
+    if not (d / "theme.json").is_file():
+        raise FileNotFoundError(f"no saved theme named {name!r}")
+    if dest != d and dest.exists():
+        raise ValueError(f"there is already a theme named {new.strip()!r}")
+    meta = json.loads((d / "theme.json").read_text())
+    meta["name"] = new.strip()
+    (d / "theme.json").write_text(json.dumps(meta, indent=2) + "\n")
+    if dest != d:
+        d.rename(dest)
+    return dest.name
+
+
 def remove(cfg, name):
     d = _dir(cfg, name)
     if not (d / "theme.json").is_file():
