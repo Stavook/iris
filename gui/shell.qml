@@ -22,6 +22,9 @@ ShellRoot {
     property bool help: false
     property bool busy: false
     property bool naming: false
+    property bool renaming: false
+    property bool searching: false
+    property string query: ""
     property var pending: null
     property var offers: []
     property int offerIndex: 0
@@ -33,6 +36,7 @@ ShellRoot {
     readonly property var binds: [
         ["\u2190 \u2191 \u2193 \u2192  h j k l", "move"],
         ["tab", "wallpapers / themes / apps"],
+        ["/", "search"],
         ["enter", "apply, naming a new theme first"],
         ["space", "show / hide the sample desktop"],
         ["space  enter", "turn an app on / off"],
@@ -42,6 +46,7 @@ ShellRoot {
         ["c", "center the crop"],
         ["i", "import images"],
         ["drop files", "import images"],
+        ["e", "rename theme"],
         ["x  del", "delete theme, press twice"],
         ["r", "rescan"],
         ["?", "keybinds"],
@@ -52,7 +57,8 @@ ShellRoot {
         const rows = apps.map(a => Object.assign({ group: groups[a.name] ?? groupOf(a) }, a));
         return [].concat(...[0, 1, 2, 3].map(g => rows.filter(a => a.group === g)));
     }
-    readonly property var items: view === "themes" ? saved : view === "walls" ? walls : appRows
+    readonly property var all: view === "themes" ? saved : view === "walls" ? walls : appRows
+    readonly property var items: query.trim() ? all.filter(matches) : all
     readonly property int index: Math.max(0, items.findIndex(i => keyOf(i) === picked[view]))
     readonly property var selected: items[index] ?? null
     readonly property string selectedKey: selected ? view + ":" + keyOf(selected) : ""
@@ -63,6 +69,10 @@ ShellRoot {
     onSelectedKeyChanged: updatePreview()
 
     function keyOf(item) { return item.slug ?? item.path ?? item.name; }
+    function matches(item) {
+        const name = (item.label ?? item.name).toLowerCase();
+        return query.trim().toLowerCase().split(/\s+/).every(word => name.includes(word));
+    }
     function applied(item) { return item.current ?? item.path === currentWall; }
 
     function select(i) {
@@ -127,8 +137,29 @@ ShellRoot {
     function setView(v) {
         if (naming || v === view) return;
         if (v === "apps") regroup();
+        endSearch();
         view = v;
         appear.restart();
+    }
+
+    function startSearch() {
+        searching = true;
+        searchInput.forceActiveFocus();
+    }
+
+    function keepSearch() {
+        if (!query.trim()) {
+            endSearch();
+            return;
+        }
+        select(index);
+        keys.forceActiveFocus();
+    }
+
+    function endSearch() {
+        query = "";
+        searching = false;
+        keys.forceActiveFocus();
     }
 
     function cycleView(step) {
@@ -175,9 +206,22 @@ ShellRoot {
         side.ask(stem(selected.name));
     }
 
+    function startRename() {
+        if (view !== "themes" || !selected || busy || renameProc.running) return;
+        renaming = true;
+        naming = true;
+        side.ask(selected.name);
+    }
+
     function finishName() {
         const name = side.typed.trim();
         if (!name || !selected) return;
+        if (renaming) {
+            renameProc.command = [bin, "rename", selected.name, name];
+            cancelName();
+            renameProc.running = true;
+            return;
+        }
         const args = [bin, "apply", selected.path, "--name", name, "--crop", crop, "--json"].concat(screenArgs);
         if (light) args.push("--light");
         if (accent && preview === palettes[paletteKey()]) args.push("--accent", accent);
@@ -234,6 +278,7 @@ ShellRoot {
 
     function cancelName() {
         naming = false;
+        renaming = false;
         keys.forceActiveFocus();
     }
 
@@ -322,11 +367,14 @@ ShellRoot {
         id: themesProc
         running: true
         command: [root.bin, "themes", "--json"]
+        property string select: ""
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
                     root.saved = JSON.parse(text);
                     root.themeCrops = ({});
+                    if (themesProc.select) root.pick("themes", themesProc.select);
+                    themesProc.select = "";
                     if (!root.picked.themes) root.pick("themes", root.saved.find(t => t.current)?.slug ?? "");
                     if (root.view === "themes") root.updatePreview();
                 } catch (e) {
@@ -443,6 +491,7 @@ ShellRoot {
                 root.say(lines.length ? "imported " + lines.length : "nothing imported");
                 if (lines.length) {
                     listProc.select = lines[lines.length - 1];
+                    root.endSearch();
                     root.setView("walls");
                 }
                 root.refreshWalls();
@@ -465,6 +514,22 @@ ShellRoot {
         }
         stderr: StdioCollector {
             onStreamFinished: if (text.trim() !== "") root.say(text.trim())
+        }
+    }
+
+    Process {
+        id: renameProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text.trim() === "") return;
+                themesProc.select = text.trim();
+                root.say("renamed");
+                root.endSearch();
+                root.refreshThemes();
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: if (text.trim() !== "") root.say(text.trim().replace(/^iris rename: /, ""))
         }
     }
 
@@ -519,8 +584,11 @@ ShellRoot {
                     e.accepted = true;
                     return;
                 }
+                if (root.naming) return;
                 if (isHelp) root.help = true;
+                else if (k === Qt.Key_Escape && root.searching) root.endSearch();
                 else if (k === Qt.Key_Escape || k === Qt.Key_Q) Qt.quit();
+                else if (k === Qt.Key_Slash || e.text === "/") root.startSearch();
                 else if (k === Qt.Key_Tab) root.cycleView(1);
                 else if (k === Qt.Key_Backtab) root.cycleView(-1);
                 else if (root.view === "apps" && (k === Qt.Key_Space || k === Qt.Key_Return || k === Qt.Key_Enter)) root.toggleApp();
@@ -533,6 +601,7 @@ ShellRoot {
                 else if (shift && (k === Qt.Key_K || k === Qt.Key_Up)) root.moveCrop(0, -1);
                 else if (shift && (k === Qt.Key_J || k === Qt.Key_Down)) root.moveCrop(0, 1);
                 else if (k === Qt.Key_C) root.setCrop(0.5);
+                else if (k === Qt.Key_E) root.startRename();
                 else if (k === Qt.Key_M) root.setLight(!root.light);
                 else if (k === Qt.Key_A) root.cycleAccent(shift ? -1 : 1);
                 else if (k === Qt.Key_I) root.importPick();
@@ -568,6 +637,38 @@ ShellRoot {
 
                 Row {
                     anchors.right: parent.right
+
+                    Rectangle {
+                        visible: root.searching
+                        width: 220
+                        height: 32
+                        color: Ui.surface
+
+                        TextInput {
+                            id: searchInput
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            verticalAlignment: TextInput.AlignVCenter
+                            font.family: Ui.font
+                            font.pixelSize: Ui.fontSize
+                            color: Ui.foreground
+                            selectionColor: Ui.accent
+                            selectedTextColor: Ui.background
+                            clip: true
+                            text: root.query
+                            onTextEdited: root.query = text
+                            Keys.onReturnPressed: root.keepSearch()
+                            Keys.onEnterPressed: root.keepSearch()
+                            Keys.onEscapePressed: root.endSearch()
+                        }
+                    }
+
+                    Button {
+                        visible: !root.searching
+                        text: "search"
+                        onClicked: root.startSearch()
+                    }
                     Button {
                         visible: root.view === "walls"
                         text: "import"
@@ -617,7 +718,7 @@ ShellRoot {
                     Label {
                         anchors.centerIn: parent
                         visible: !root.selected && !listProc.running && !themesProc.running
-                        text: root.view === "walls" ? "no wallpapers, press i or drop images here" : "no saved themes yet"
+                        text: root.query ? "nothing matches" : root.view === "walls" ? "no wallpapers, press i or drop images here" : "no saved themes yet"
                         color: Ui.muted
                     }
                 }
@@ -650,6 +751,13 @@ ShellRoot {
                         index: root.app ? root.index : 0
                         onPicked: i => root.select(i)
                         onToggled: root.toggleApp()
+                    }
+
+                    Label {
+                        anchors.centerIn: parent
+                        visible: root.query !== "" && !root.items.length
+                        text: "nothing matches"
+                        color: Ui.muted
                     }
                 }
             }

@@ -158,7 +158,7 @@ Frame {
 
         Label {
             visible: side.iris.naming
-            text: "save theme as"
+            text: side.iris.renaming ? "rename theme" : "save theme as"
             font.pixelSize: Ui.small
             color: Ui.muted
         }
@@ -197,7 +197,12 @@ Frame {
                 onClicked: side.iris.cancelName()
             }
             Button {
-                visible: side.iris.view === "themes" && !!side.item
+                visible: side.iris.view === "themes" && !!side.item && !side.iris.naming
+                text: "rename"
+                onClicked: side.iris.startRename()
+            }
+            Button {
+                visible: side.iris.view === "themes" && !!side.item && !side.iris.naming
                 text: side.iris.pendingDelete !== "" ? "sure?" : "delete"
                 onClicked: side.iris.askDelete()
             }
