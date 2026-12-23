@@ -3,22 +3,20 @@ import QtQuick
 Rectangle {
     id: btn
     property string text
-    property bool active: false
+    property bool primary: false
     signal clicked
 
-    implicitWidth: label.implicitWidth + 20
-    implicitHeight: 28
-    color: active || mouse.containsMouse ? Ui.foreground : "transparent"
-    border.width: Ui.border
-    border.color: Ui.foreground
+    implicitWidth: label.implicitWidth + 24
+    implicitHeight: 32
+    color: primary ? (mouse.containsMouse ? Ui.foreground : Ui.accent) : mouse.containsMouse ? Ui.surface : "transparent"
 
-    Text {
+    Behavior on color { ColorAnimation { duration: Ui.quick } }
+
+    Label {
         id: label
         anchors.centerIn: parent
         text: btn.text
-        font.family: Ui.font
-        font.pixelSize: Ui.fontSize
-        color: btn.active || mouse.containsMouse ? Ui.background : Ui.foreground
+        color: btn.primary ? Ui.background : Ui.foreground
     }
 
     MouseArea {

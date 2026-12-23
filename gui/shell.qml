@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 
@@ -12,9 +11,12 @@ ShellRoot {
     property var saved: []
     property var apps: []
     property var toggles: []
+    property var palettes: ({})
     property var preview: null
     property int accentIndex: 0
     property bool light: false
+    property bool mock: true
+    property bool ready: false
     property string currentWall: ""
     property string status: "press ? for keybinds"
     property bool help: false
@@ -25,18 +27,19 @@ ShellRoot {
     property int offerIndex: 0
     readonly property bool choosing: offers.length > 0
     property string pendingDelete: ""
-    property int wallIndex: 0
-    property int themeIndex: 0
+    property string wallKey: ""
+    property string themeKey: ""
     property int appIndex: 0
 
     readonly property var binds: [
         ["\u2190 \u2191 \u2193 \u2192  h j k l", "move"],
         ["tab", "wallpapers / themes / apps"],
         ["enter", "apply, naming a new theme first"],
+        ["space", "show / hide the sample desktop"],
         ["space  enter", "turn an app on / off"],
         ["m", "dark / light"],
         ["a  A", "next / previous accent"],
-        ["shift + move", "move the crop"],
+        ["drag  shift + move", "move the crop"],
         ["c", "center the crop"],
         ["i", "import images"],
         ["drop files", "import images"],
@@ -46,12 +49,25 @@ ShellRoot {
         ["esc  q", "close"]
     ]
 
-    readonly property var items: view === "themes" ? saved : walls
-    readonly property var app: view === "apps" && appIndex < apps.length ? apps[appIndex] : null
-    readonly property var selected: view !== "apps" && grid.currentIndex >= 0 && grid.currentIndex < items.length ? items[grid.currentIndex] : null
+    readonly property var items: view === "themes" ? saved : view === "walls" ? walls : []
+    readonly property int index: Math.max(0, items.findIndex(i => keyOf(i) === (view === "themes" ? themeKey : wallKey)))
+    readonly property var selected: items[index] ?? null
+    readonly property string selectedKey: selected ? view + ":" + keyOf(selected) : ""
+    readonly property var app: view === "apps" ? apps[appIndex] ?? null : null
     readonly property var accents: preview ? preview.accents : []
-    readonly property string accent: accents.length ? accents[Math.min(accentIndex, accents.length - 1)] : ""
-    readonly property string previewImage: selected && selected.thumb ? "file://" + selected.thumb : ""
+    readonly property string accent: accents[Math.min(accentIndex, accents.length - 1)] ?? ""
+
+    onSelectedKeyChanged: updatePreview()
+
+    function keyOf(item) { return item.slug ?? item.path; }
+    function applied(item) { return item.current ?? item.path === currentWall; }
+
+    function select(i) {
+        if (!items[i]) return;
+        if (naming) cancelName();
+        if (view === "themes") themeKey = keyOf(items[i]);
+        else wallKey = keyOf(items[i]);
+    }
 
     property var wallCrops: ({})
     property var themeCrops: ({})
@@ -69,8 +85,8 @@ ShellRoot {
 
     function moveCrop(dx, dy) {
         if (!selected) return;
-        if (!cropView.croppable) say("fits the screen, nothing to crop");
-        else if (cropView.vertical ? dy : dx) setCrop(crop + 0.05 * (cropView.vertical ? dy : dx));
+        if (!stage.croppable) say("fits the screen, nothing to crop");
+        else if (stage.vertical ? dy : dx) setCrop(crop + 0.05 * (stage.vertical ? dy : dx));
     }
 
     function say(text) { status = text; }
@@ -79,33 +95,33 @@ ShellRoot {
 
     function refreshApps() { if (!appsProc.running) appsProc.running = true; }
 
+    function paletteKey() { return selected.path + (light ? " light" : " dark"); }
+
     function updatePreview() {
+        if (pendingDelete) say("");
         pendingDelete = "";
-        if (view === "apps") {
-            extractTimer.stop();
-            extractProc.running = false;
-            preview = Ui.c.accent ? { mode: "", colors: Ui.c, accents: [Ui.c.accent] } : null;
-            accentIndex = 0;
-            return;
-        }
-        if (view === "themes") {
-            extractTimer.stop();
-            if (!selected || !selected.colors) { preview = null; return; }
-            preview = { mode: selected.mode, colors: selected.colors, accents: [selected.colors.accent] };
-            accentIndex = 0;
+        extractTimer.stop();
+        if (!selected) {
+            preview = null;
+        } else if (view === "themes") {
+            showPalette({ mode: selected.mode, colors: selected.colors, accents: [selected.colors.accent] });
+        } else if (palettes[paletteKey()]) {
+            showPalette(palettes[paletteKey()]);
         } else {
             extractTimer.restart();
         }
     }
 
+    function showPalette(p) {
+        if (p === preview) return;
+        preview = p;
+        accentIndex = 0;
+    }
+
     function setView(v) {
         if (naming || v === view) return;
-        if (view === "walls") wallIndex = grid.currentIndex;
-        else if (view === "themes") themeIndex = grid.currentIndex;
         view = v;
-        if (v === "walls") grid.currentIndex = Math.min(wallIndex, walls.length - 1);
-        else if (v === "themes") grid.currentIndex = Math.min(themeIndex, saved.length - 1);
-        updatePreview();
+        appear.restart();
     }
 
     function cycleView(step) {
@@ -154,14 +170,12 @@ ShellRoot {
             prepare([bin, "apply", "--theme", selected.name, "--crop", crop, "--json"].concat(screenArgs), "applying " + selected.name);
             return;
         }
-        nameInput.text = stem(selected.name);
         naming = true;
-        nameInput.selectAll();
-        nameInput.forceActiveFocus();
+        side.ask(stem(selected.name));
     }
 
-    function finishApply() {
-        const name = nameInput.text.trim();
+    function finishName() {
+        const name = side.typed.trim();
         if (!name || !selected) return;
         const args = [bin, "apply", selected.path, "--name", name, "--crop", crop, "--json"].concat(screenArgs);
         if (light) args.push("--light");
@@ -237,6 +251,12 @@ ShellRoot {
         importProc.running = true;
     }
 
+    function importPick() {
+        if (pickProc.running) return;
+        say("choose images");
+        pickProc.running = true;
+    }
+
     function askDelete() {
         if (view !== "themes" || !selected) return;
         if (pendingDelete === selected.slug) {
@@ -270,9 +290,11 @@ ShellRoot {
                 try {
                     const d = JSON.parse(text);
                     if (d.colors) Ui.c = d.colors;
-                    if (root.view === "apps") root.updatePreview();
                     root.currentWall = d.wallpaper ?? "";
+                    if (!root.wallKey) root.wallKey = root.currentWall;
                 } catch (e) {}
+                root.ready = true;
+                Qt.callLater(() => Ui.animate = true);
             }
         }
     }
@@ -285,13 +307,9 @@ ShellRoot {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    const prev = root.view === "walls" && root.selected ? root.selected.path : "";
                     root.walls = JSON.parse(text);
-                    const want = listProc.select || prev || root.currentWall;
-                    const i = Math.max(0, root.walls.findIndex(w => w.path === want));
+                    if (listProc.select) root.wallKey = listProc.select;
                     listProc.select = "";
-                    if (root.view === "walls") { grid.currentIndex = i; root.updatePreview(); }
-                    else root.wallIndex = i;
                 } catch (e) {
                     root.say("could not list wallpapers");
                 }
@@ -306,13 +324,10 @@ ShellRoot {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    const prev = root.view === "themes" && root.selected ? root.selected.slug : "";
                     root.saved = JSON.parse(text);
                     root.themeCrops = ({});
-                    if (root.view === "themes") {
-                        grid.currentIndex = Math.max(0, root.saved.findIndex(t => t.slug === prev));
-                        root.updatePreview();
-                    }
+                    if (!root.themeKey) root.themeKey = root.saved.find(t => t.current)?.slug ?? "";
+                    if (root.view === "themes") root.updatePreview();
                 } catch (e) {
                     root.say("could not list themes");
                 }
@@ -369,27 +384,26 @@ ShellRoot {
         id: extractTimer
         interval: 120
         onTriggered: {
-            if (!root.selected || root.view !== "walls") { root.preview = null; return; }
+            if (!root.selected || root.view !== "walls") return;
             extractProc.running = false;
-            const args = [root.bin, "extract", root.selected.path, "--json"];
-            if (root.light) args.push("--light");
-            extractProc.command = args;
+            extractProc.key = root.paletteKey();
+            extractProc.command = [root.bin, "extract", root.selected.path, "--json"].concat(root.light ? ["--light"] : []);
             extractProc.running = true;
         }
     }
 
     Process {
         id: extractProc
+        property string key: ""
         stdout: StdioCollector {
             onStreamFinished: {
-                if (root.view !== "walls") return;
-                try {
-                    root.preview = JSON.parse(text);
-                    root.accentIndex = 0;
-                } catch (e) {
-                    root.preview = null;
-                }
+                if (text === "") return;
+                root.palettes[extractProc.key] = JSON.parse(text);
+                if (root.view === "walls" && root.selected && root.paletteKey() === extractProc.key) root.updatePreview();
             }
+        }
+        onExited: code => {
+            if (code === 1 && root.view === "walls" && root.selected && root.paletteKey() === key) root.preview = null;
         }
     }
 
@@ -460,6 +474,7 @@ ShellRoot {
     FloatingWindow {
         id: win
         title: "iris"
+        visible: root.ready
         onVisibleChanged: if (!visible) Qt.quit()
         implicitWidth: 1180
         implicitHeight: 720
@@ -473,8 +488,15 @@ ShellRoot {
         Item {
             id: keys
             anchors.fill: parent
-            anchors.margins: Ui.gap
+            anchors.margins: 14
             focus: true
+
+            readonly property real ratio: win.screen ? win.screen.width / win.screen.height : 16 / 9
+            readonly property int chrome: Ui.shadow + 2 * Ui.border
+            readonly property int below: header.height + Ui.gap
+            readonly property int room: height - below
+            readonly property int inner: Math.max(160, Math.min(width - 300 - Ui.gap - chrome, (room - 110 - Ui.gap - chrome) * ratio))
+            readonly property int leftWidth: inner + chrome
 
             Keys.onPressed: e => {
                 const k = e.key;
@@ -511,714 +533,147 @@ ShellRoot {
                 else if (k === Qt.Key_C) root.setCrop(0.5);
                 else if (k === Qt.Key_M) root.setLight(!root.light);
                 else if (k === Qt.Key_A) root.cycleAccent(shift ? -1 : 1);
-                else if (k === Qt.Key_I) { if (!pickProc.running) { root.say("choose images"); pickProc.running = true; } }
-                else if (k === Qt.Key_R) { root.refreshWalls(); root.refreshThemes(); root.refreshApps(); }
+                else if (k === Qt.Key_I) root.importPick();
+                else if (k === Qt.Key_Space) root.mock = !root.mock;
+                else if (k === Qt.Key_R) { root.palettes = ({}); root.refreshWalls(); root.refreshThemes(); root.refreshApps(); }
                 else if (k === Qt.Key_Delete || k === Qt.Key_X) root.askDelete();
-                else if (k === Qt.Key_H || k === Qt.Key_Left) grid.moveCurrentIndexLeft();
-                else if (k === Qt.Key_L || k === Qt.Key_Right) grid.moveCurrentIndexRight();
-                else if (k === Qt.Key_K || k === Qt.Key_Up) grid.moveCurrentIndexUp();
-                else if (k === Qt.Key_J || k === Qt.Key_Down) grid.moveCurrentIndexDown();
+                else if (k === Qt.Key_H || k === Qt.Key_Left) strip.step(-1, 0);
+                else if (k === Qt.Key_L || k === Qt.Key_Right) strip.step(1, 0);
+                else if (k === Qt.Key_K || k === Qt.Key_Up) strip.step(0, -1);
+                else if (k === Qt.Key_J || k === Qt.Key_Down) strip.step(0, 1);
                 else return;
                 e.accepted = true;
             }
 
-            RowLayout {
-                anchors.fill: parent
-                spacing: Ui.gap
-
-                Frame {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    padding: 8
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        spacing: 8
-
-                        RowLayout {
-                            spacing: 6
-                            Button {
-                                text: "wallpapers"
-                                active: root.view === "walls"
-                                onClicked: root.setView("walls")
-                            }
-                            Button {
-                                text: "themes"
-                                active: root.view === "themes"
-                                onClicked: root.setView("themes")
-                            }
-                            Button {
-                                text: "apps"
-                                active: root.view === "apps"
-                                onClicked: root.setView("apps")
-                            }
-                        }
-
-                        ListView {
-                            id: appList
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            visible: root.view === "apps"
-                            clip: true
-                            spacing: 4
-                            model: root.apps.length
-                            currentIndex: root.appIndex
-                            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-                            highlightFollowsCurrentItem: false
-                            keyNavigationEnabled: false
-                            boundsBehavior: Flickable.StopAtBounds
-
-                            delegate: Rectangle {
-                                id: appRow
-                                required property int index
-                                readonly property var info: root.apps[index] ?? ({})
-                                readonly property bool sel: index === root.appIndex
-                                width: ListView.view.width
-                                height: 34
-                                color: sel ? Ui.surface : "transparent"
-                                border.width: Ui.border
-                                border.color: sel ? Ui.accent : Ui.muted
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    onClicked: root.appIndex = appRow.index
-                                }
-
-                                Text {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 10
-                                    anchors.right: hint.left
-                                    anchors.rightMargin: 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: appRow.info.label ?? ""
-                                    elide: Text.ElideRight
-                                    font.family: Ui.font
-                                    font.pixelSize: Ui.fontSize
-                                    color: appRow.info.installed ? Ui.foreground : Ui.muted
-                                }
-
-                                Text {
-                                    id: hint
-                                    anchors.right: toggle.left
-                                    anchors.rightMargin: 12
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    readonly property bool todo: !!appRow.info.installed && !!appRow.info.enabled && appRow.info.needs.length > 0
-                                    text: !appRow.info.installed ? "not installed" : todo ? "needs a step" : appRow.info.builtin ? "" : "your template"
-                                    font.family: Ui.font
-                                    font.pixelSize: Ui.small
-                                    color: todo ? Ui.accent : Ui.muted
-                                }
-
-                                Switch {
-                                    id: toggle
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 8
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    on: appRow.info.enabled ?? false
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        anchors.margins: -6
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: { root.appIndex = appRow.index; root.toggleApp(appRow.index); }
-                                    }
-                                }
-                            }
-                        }
-
-                        GridView {
-                            id: grid
-                            visible: root.view !== "apps"
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            clip: true
-                            model: root.items
-                            cellWidth: Math.floor(width / Math.max(1, Math.floor(width / 250)))
-                            cellHeight: cellWidth * 9 / 16 + 26
-                            keyNavigationEnabled: false
-                            highlightFollowsCurrentItem: false
-                            boundsBehavior: Flickable.StopAtBounds
-                            onCurrentIndexChanged: if (!root.naming) root.updatePreview()
-
-                            delegate: Item {
-                                id: tile
-                                required property var modelData
-                                required property int index
-                                readonly property bool sel: GridView.isCurrentItem
-                                readonly property bool isTheme: root.view === "themes"
-                                width: grid.cellWidth
-                                height: grid.cellHeight
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    anchors.margins: 4
-                                    color: tile.isTheme ? tile.modelData.colors.background : "transparent"
-                                    border.width: tile.sel ? 2 : Ui.border
-                                    border.color: tile.sel ? Ui.accent : Ui.muted
-
-                                    Image {
-                                        anchors.fill: parent
-                                        anchors.margins: tile.sel ? 2 : 1
-                                        anchors.bottomMargin: 22
-                                        source: tile.modelData.thumb ? "file://" + tile.modelData.thumb : ""
-                                        fillMode: Image.PreserveAspectCrop
-                                        asynchronous: true
-                                        smooth: true
-                                    }
-
-                                    Row {
-                                        visible: tile.isTheme
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.bottom: parent.bottom
-                                        anchors.margins: tile.sel ? 2 : 1
-                                        anchors.bottomMargin: 22
-                                        height: 5
-                                        Repeater {
-                                            model: tile.isTheme ? 8 : 0
-                                            delegate: Rectangle {
-                                                required property int index
-                                                width: parent.width / 8
-                                                height: 5
-                                                color: tile.modelData.colors["color" + (index === 0 ? 8 : index)]
-                                            }
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.bottom: parent.bottom
-                                        anchors.margins: tile.sel ? 2 : 1
-                                        height: 20
-                                        color: tile.sel ? Ui.foreground : "transparent"
-
-                                        Text {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 6
-                                            anchors.rightMargin: 6
-                                            verticalAlignment: Text.AlignVCenter
-                                            text: tile.isTheme ? tile.modelData.name
-                                                : (tile.modelData.path === root.currentWall ? "* " : "") + tile.modelData.name
-                                            elide: Text.ElideMiddle
-                                            font.family: Ui.font
-                                            font.pixelSize: Ui.small
-                                            color: tile.sel ? Ui.background : Ui.foreground
-                                        }
-                                    }
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    onClicked: { if (root.naming) root.cancelName(); grid.currentIndex = tile.index; }
-                                    onDoubleClicked: { grid.currentIndex = tile.index; root.startApply(); }
-                                }
-                            }
-
-                            Text {
-                                anchors.centerIn: parent
-                                visible: root.items.length === 0 && !listProc.running && !themesProc.running
-                                text: root.view === "walls" ? "no wallpapers, press i or drop images here" : "no saved themes yet"
-                                font.family: Ui.font
-                                font.pixelSize: Ui.fontSize
-                                color: Ui.muted
-                            }
-                        }
-                    }
-                }
-
-                Frame {
-                    Layout.preferredWidth: 400
-                    Layout.fillHeight: true
-                    padding: 12
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        spacing: Ui.gap
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: width * 9 / 16
-                            visible: root.view !== "apps"
-                            color: root.preview ? root.preview.colors.background : Ui.surface
-                            border.width: Ui.border
-                            border.color: Ui.muted
-
-                            Image {
-                                id: previewPicture
-                                anchors.fill: parent
-                                anchors.margins: 1
-                                source: root.previewImage
-                                fillMode: Image.PreserveAspectFit
-                                asynchronous: true
-                            }
-
-                            CropView {
-                                id: cropView
-                                anchors.centerIn: previewPicture
-                                width: previewPicture.paintedWidth
-                                height: previewPicture.paintedHeight
-                                visible: previewPicture.status === Image.Ready && croppable
-                                screenRatio: win.screen ? win.screen.width / win.screen.height : 0
-                                position: root.crop
-                                onMoved: p => root.setCrop(p)
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: root.app ? root.app.label : root.selected ? root.selected.name : ""
-                            elide: Text.ElideMiddle
-                            font.family: Ui.font
-                            font.pixelSize: Ui.fontSize
-                            color: Ui.foreground
-                        }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: sample.implicitHeight + 20
-                            visible: root.preview !== null
-                            color: root.preview ? root.preview.colors.background : "transparent"
-                            border.width: Ui.border
-                            border.color: root.accent || Ui.muted
-
-                            Column {
-                                id: sample
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.margins: 10
-                                spacing: 6
-
-                                Row {
-                                    spacing: 10
-                                    Text {
-                                        text: "foreground"
-                                        font.family: Ui.font
-                                        font.pixelSize: Ui.fontSize
-                                        color: root.preview ? root.preview.colors.foreground : "transparent"
-                                    }
-                                    Text {
-                                        text: "muted"
-                                        font.family: Ui.font
-                                        font.pixelSize: Ui.fontSize
-                                        color: root.preview ? root.preview.colors.muted : "transparent"
-                                    }
-                                    Text {
-                                        text: "accent"
-                                        font.family: Ui.font
-                                        font.pixelSize: Ui.fontSize
-                                        color: root.accent || "transparent"
-                                    }
-                                }
-
-                                Repeater {
-                                    model: 2
-                                    delegate: Row {
-                                        id: swatchRow
-                                        required property int index
-                                        Repeater {
-                                            model: 8
-                                            delegate: Rectangle {
-                                                required property int index
-                                                width: sample.width / 8
-                                                height: 22
-                                                color: root.preview ? root.preview.colors["color" + (index + swatchRow.index * 8)] : "transparent"
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Rectangle {
-                                    width: sample.width
-                                    height: 24
-                                    color: root.preview ? root.preview.colors.lighter_bg : "transparent"
-
-                                    Rectangle {
-                                        width: selText.implicitWidth + 16
-                                        height: parent.height
-                                        color: root.accent || "transparent"
-
-                                        Text {
-                                            id: selText
-                                            anchors.centerIn: parent
-                                            text: "selected"
-                                            font.family: Ui.font
-                                            font.pixelSize: Ui.small
-                                            color: root.preview ? root.preview.colors.background : "transparent"
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            visible: root.app !== null && root.app.target !== ""
-                            text: root.app ? root.app.target : ""
-                            wrapMode: Text.WrapAnywhere
-                            font.family: Ui.font
-                            font.pixelSize: Ui.small
-                            color: Ui.muted
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            visible: root.app !== null && root.app.note !== ""
-                            text: root.app ? root.app.note : ""
-                            wrapMode: Text.WordWrap
-                            font.family: Ui.font
-                            font.pixelSize: Ui.small
-                            color: Ui.foreground
-                        }
-
-                        Repeater {
-                            model: root.app ? root.app.needs : []
-                            delegate: Rectangle {
-                                id: step
-                                required property string modelData
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: stepText.implicitHeight + 16
-                                color: Ui.surface
-                                border.width: Ui.border
-                                border.color: Ui.accent
-
-                                Text {
-                                    id: stepText
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.margins: 8
-                                    text: "to do: " + step.modelData
-                                    wrapMode: Text.WordWrap
-                                    font.family: Ui.font
-                                    font.pixelSize: Ui.small
-                                    color: Ui.foreground
-                                }
-                            }
-                        }
-
-                        Text {
-                            visible: root.view === "walls" && root.accents.length > 1
-                            text: "accent"
-                            font.family: Ui.font
-                            font.pixelSize: Ui.small
-                            color: Ui.muted
-                        }
-
-                        Flow {
-                            Layout.fillWidth: true
-                            visible: root.view === "walls" && root.accents.length > 1
-                            spacing: 6
-
-                            Repeater {
-                                model: root.view === "walls" ? root.accents : []
-                                delegate: Rectangle {
-                                    required property string modelData
-                                    required property int index
-                                    width: 40
-                                    height: 24
-                                    color: modelData
-                                    border.width: index === root.accentIndex ? 2 : 0
-                                    border.color: Ui.foreground
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        anchors.margins: 2
-                                        visible: index === root.accentIndex
-                                        color: "transparent"
-                                        border.width: 1
-                                        border.color: Ui.background
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: root.accentIndex = index
-                                    }
-                                }
-                            }
-                        }
-
-                        Item { Layout.fillHeight: true }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 30
-                            visible: root.naming
-                            color: Ui.surface
-                            border.width: Ui.border
-                            border.color: Ui.accent
-
-                            TextInput {
-                                id: nameInput
-                                anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                verticalAlignment: TextInput.AlignVCenter
-                                font.family: Ui.font
-                                font.pixelSize: Ui.fontSize
-                                color: Ui.foreground
-                                selectionColor: Ui.foreground
-                                selectedTextColor: Ui.background
-                                clip: true
-                                Keys.onReturnPressed: root.finishApply()
-                                Keys.onEnterPressed: root.finishApply()
-                                Keys.onEscapePressed: root.cancelName()
-                            }
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 6
-
-                            Button {
-                                visible: root.view === "walls"
-                                text: "dark"
-                                active: !root.light
-                                onClicked: root.setLight(false)
-                            }
-                            Button {
-                                visible: root.view === "walls"
-                                text: "light"
-                                active: root.light
-                                onClicked: root.setLight(true)
-                            }
-                            Button {
-                                visible: root.view === "themes"
-                                text: root.selected && root.pendingDelete === root.selected.slug ? "sure?" : "delete"
-                                onClicked: root.askDelete()
-                            }
-                            Item { Layout.fillWidth: true }
-                            Button {
-                                text: "?"
-                                active: root.help
-                                onClicked: root.help = !root.help
-                            }
-                            Button {
-                                visible: root.view !== "apps"
-                                text: "import"
-                                onClicked: if (!pickProc.running) { root.say("choose images"); pickProc.running = true; }
-                            }
-                            Button {
-                                visible: root.view === "apps"
-                                text: root.app && root.app.enabled ? "turn off" : "turn on"
-                                onClicked: root.toggleApp(root.appIndex)
-                            }
-                            Button {
-                                visible: root.view !== "apps"
-                                text: root.busy ? "..." : root.naming ? "save" : "apply"
-                                active: root.naming
-                                onClicked: root.naming ? root.finishApply() : root.startApply()
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: root.status ? "> " + root.status : ""
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 4
-                            elide: Text.ElideRight
-                            font.family: Ui.font
-                            font.pixelSize: Ui.small
-                            color: root.status.startsWith("errors") || root.status.includes("failed") ? Ui.red : Ui.muted
-                        }
-                    }
-                }
-            }
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            visible: root.choosing
-            color: Qt.rgba(0, 0, 0, 0.55)
-
-            MouseArea { anchors.fill: parent }
-
-            Frame {
-                anchors.centerIn: parent
-                width: 460
-                height: offerCol.implicitHeight + 2 * padding + Ui.shadow + 2 * Ui.border
-                padding: 20
-
-                ColumnLayout {
-                    id: offerCol
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    spacing: Ui.gap
-
-                    Text {
-                        text: "apps to theme"
-                        font.family: Ui.font
-                        font.pixelSize: Ui.fontSize
-                        font.bold: true
-                        color: Ui.accent
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Iris edits the config of the apps you leave on. Turning one off later in the apps tab puts your old config back."
-                        wrapMode: Text.WordWrap
-                        font.family: Ui.font
-                        font.pixelSize: Ui.small
-                        color: Ui.foreground
-                    }
-
-                    ListView {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.max(34, Math.min(contentHeight, win.height - 240))
-                        clip: true
-                        spacing: 4
-                        model: root.offers.length
-                        currentIndex: root.offerIndex
-                        onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-                        highlightFollowsCurrentItem: false
-                        keyNavigationEnabled: false
-                        boundsBehavior: Flickable.StopAtBounds
-
-                        delegate: Rectangle {
-                            id: offerRow
-                            required property int index
-                            readonly property var info: root.offers[index] ?? ({})
-                            readonly property bool sel: index === root.offerIndex
-                            width: ListView.view.width
-                            height: 34
-                            color: sel ? Ui.surface : "transparent"
-                            border.width: Ui.border
-                            border.color: sel ? Ui.accent : Ui.muted
-
-                            Text {
-                                anchors.left: parent.left
-                                anchors.leftMargin: 10
-                                anchors.right: offerSwitch.left
-                                anchors.rightMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: offerRow.info.label ?? ""
-                                elide: Text.ElideRight
-                                font.family: Ui.font
-                                font.pixelSize: Ui.fontSize
-                                color: Ui.foreground
-                            }
-
-                            Switch {
-                                id: offerSwitch
-                                anchors.right: parent.right
-                                anchors.rightMargin: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                on: offerRow.info.on ?? false
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: { root.offerIndex = offerRow.index; root.toggleOffer(offerRow.index); }
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Button {
-                            text: root.offers.every(o => o.on) ? "none" : "all"
-                            onClicked: root.toggleAllOffers()
-                        }
-                        Item { Layout.fillWidth: true }
-                        Button {
-                            text: "cancel"
-                            onClicked: root.cancelOffers()
-                        }
-                        Button {
-                            text: "apply"
-                            active: true
-                            onClicked: root.confirmOffers()
-                        }
-                    }
-
-                    Text {
-                        text: "space on / off   a all / none   enter apply   esc cancel"
-                        font.family: Ui.font
-                        font.pixelSize: Ui.small
-                        color: Ui.muted
-                    }
-                }
-            }
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            visible: root.help
-            color: Qt.rgba(0, 0, 0, 0.55)
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: root.help = false
-            }
-
-            Frame {
-                anchors.centerIn: parent
-                width: helpCol.implicitWidth + 2 * padding + Ui.shadow + 2 * Ui.border
-                height: helpCol.implicitHeight + 2 * padding + Ui.shadow + 2 * Ui.border
-                padding: 20
-
-                MouseArea { anchors.fill: parent }
-
-                Column {
-                    id: helpCol
-                    spacing: 8
-
-                    Text {
-                        text: "keybinds"
-                        font.family: Ui.font
-                        font.pixelSize: Ui.fontSize
-                        font.bold: true
-                        color: Ui.accent
-                        bottomPadding: 6
-                    }
-
+            Item {
+                id: header
+                width: parent.width
+                height: 32
+
+                Row {
+                    x: 2
+                    spacing: 26
                     Repeater {
-                        model: root.binds
-                        delegate: Row {
+                        model: [["walls", "wallpapers"], ["themes", "themes"], ["apps", "apps"]]
+                        delegate: Tab {
                             required property var modelData
-                            spacing: 16
-
-                            Rectangle {
-                                width: 190
-                                height: 24
-                                color: Ui.surface
-                                border.width: Ui.border
-                                border.color: Ui.muted
-
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 8
-                                    text: modelData[0]
-                                    font.family: Ui.font
-                                    font.pixelSize: Ui.small
-                                    color: Ui.foreground
-                                }
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData[1]
-                                font.family: Ui.font
-                                font.pixelSize: Ui.fontSize
-                                color: Ui.foreground
-                            }
+                            text: modelData[1]
+                            active: root.view === modelData[0]
+                            onClicked: root.setView(modelData[0])
                         }
                     }
+                }
 
-                    Text {
-                        text: "? or esc to close"
-                        font.family: Ui.font
-                        font.pixelSize: Ui.small
-                        color: Ui.muted
-                        topPadding: 6
+                Row {
+                    anchors.right: parent.right
+                    Button {
+                        visible: root.view === "walls"
+                        text: "import"
+                        onClicked: root.importPick()
+                    }
+                    Button {
+                        text: "?"
+                        onClicked: root.help = !root.help
                     }
                 }
             }
+
+            Item {
+                id: left
+                y: keys.below
+                width: keys.leftWidth
+                height: keys.room
+
+                NumberAnimation {
+                    id: appear
+                    target: left
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: Ui.slow
+                }
+
+                Frame {
+                    id: stageFrame
+                    width: parent.width
+                    height: Math.round(keys.inner / keys.ratio) + keys.chrome
+                    padding: 0
+                    visible: root.view !== "apps"
+
+                    Stage {
+                        id: stage
+                        anchors.fill: parent
+                        thumb: root.selected?.thumb ?? ""
+                        picture: (root.view === "themes" ? root.selected?.wallpaper : root.selected?.path) ?? ""
+                        position: root.crop
+                        colors: root.preview?.colors ?? null
+                        accent: root.accent
+                        mock: root.mock
+                        onMoved: p => root.setCrop(p)
+                    }
+
+                    Label {
+                        anchors.centerIn: parent
+                        visible: !root.selected && !listProc.running && !themesProc.running
+                        text: root.view === "walls" ? "no wallpapers, press i or drop images here" : "no saved themes yet"
+                        color: Ui.muted
+                    }
+                }
+
+                Strip {
+                    id: strip
+                    anchors.top: stageFrame.bottom
+                    anchors.topMargin: Ui.gap
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    visible: root.view !== "apps"
+                    items: root.items
+                    index: root.index
+                    themes: root.view === "themes"
+                    onPicked: i => root.select(i)
+                    onOpened: i => {
+                        root.select(i);
+                        root.startApply();
+                    }
+                }
+
+                Frame {
+                    anchors.fill: parent
+                    padding: 6
+                    visible: root.view === "apps"
+
+                    AppList {
+                        anchors.fill: parent
+                        apps: root.apps
+                        index: root.appIndex
+                        onPicked: i => root.appIndex = i
+                        onToggled: i => root.toggleApp(i)
+                    }
+                }
+            }
+
+            Side {
+                id: side
+                iris: root
+                anchors.left: left.right
+                anchors.leftMargin: Ui.gap
+                anchors.right: parent.right
+                y: keys.below
+                height: keys.room
+            }
+        }
+
+        Offers {
+            anchors.fill: parent
+            iris: root
+            room: win.height - 260
+        }
+
+        Help {
+            anchors.fill: parent
+            open: root.help
+            binds: root.binds
+            onDismissed: root.help = false
         }
     }
 }
