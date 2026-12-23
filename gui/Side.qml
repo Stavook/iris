@@ -4,7 +4,7 @@ import QtQuick.Layouts
 Frame {
     id: side
     required property var iris
-    readonly property var item: iris.selected
+    readonly property var item: iris.app ? null : iris.selected
     readonly property var app: iris.app
     readonly property string typed: input.text
 
@@ -28,7 +28,7 @@ Frame {
 
         Label {
             Layout.fillWidth: true
-            text: side.app ? side.app.label : side.item ? (side.iris.applied(side.item) ? "* " : "") + side.item.name : ""
+            text: side.app ? side.app.label ?? "" : side.item ? (side.iris.applied(side.item) ? "* " : "") + side.item.name : ""
             elide: Text.ElideMiddle
             font.pixelSize: Ui.big
         }
@@ -208,7 +208,7 @@ Frame {
                 text: side.app ? (side.app.enabled ? "turn off" : "turn on")
                     : side.iris.busy ? "applying" : side.iris.naming ? "save" : "apply"
                 onClicked: {
-                    if (side.app) side.iris.toggleApp(side.iris.appIndex);
+                    if (side.app) side.iris.toggleApp();
                     else if (side.iris.naming) side.iris.finishName();
                     else side.iris.startApply();
                 }

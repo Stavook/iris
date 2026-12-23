@@ -27,9 +27,8 @@ ShellRoot {
     property int offerIndex: 0
     readonly property bool choosing: offers.length > 0
     property string pendingDelete: ""
-    property string wallKey: ""
-    property string themeKey: ""
-    property int appIndex: 0
+    property var picked: ({ walls: "", themes: "", apps: "" })
+    property var groups: ({})
 
     readonly property var binds: [
         ["\u2190 \u2191 \u2193 \u2192  h j k l", "move"],
@@ -49,33 +48,40 @@ ShellRoot {
         ["esc  q", "close"]
     ]
 
-    readonly property var items: view === "themes" ? saved : view === "walls" ? walls : []
-    readonly property int index: Math.max(0, items.findIndex(i => keyOf(i) === (view === "themes" ? themeKey : wallKey)))
+    readonly property var appRows: {
+        const rows = apps.map(a => Object.assign({ group: groups[a.name] ?? groupOf(a) }, a));
+        return [].concat(...[0, 1, 2, 3].map(g => rows.filter(a => a.group === g)));
+    }
+    readonly property var items: view === "themes" ? saved : view === "walls" ? walls : appRows
+    readonly property int index: Math.max(0, items.findIndex(i => keyOf(i) === picked[view]))
     readonly property var selected: items[index] ?? null
     readonly property string selectedKey: selected ? view + ":" + keyOf(selected) : ""
-    readonly property var app: view === "apps" ? apps[appIndex] ?? null : null
+    readonly property var app: view === "apps" ? selected : null
     readonly property var accents: preview ? preview.accents : []
     readonly property string accent: accents[Math.min(accentIndex, accents.length - 1)] ?? ""
 
     onSelectedKeyChanged: updatePreview()
 
-    function keyOf(item) { return item.slug ?? item.path; }
+    function keyOf(item) { return item.slug ?? item.path ?? item.name; }
     function applied(item) { return item.current ?? item.path === currentWall; }
 
     function select(i) {
         if (!items[i]) return;
         if (naming) cancelName();
-        if (view === "themes") themeKey = keyOf(items[i]);
-        else wallKey = keyOf(items[i]);
+        pick(view, keyOf(items[i]));
     }
+
+    function pick(where, key) { picked = Object.assign({}, picked, { [where]: key }); }
+    function groupOf(a) { return !a.installed ? 3 : !a.enabled ? 2 : a.needs.length ? 0 : 1; }
+    function regroup() { groups = apps.reduce((all, a) => Object.assign(all, { [a.name]: groupOf(a) }), {}); }
 
     property var wallCrops: ({})
     property var themeCrops: ({})
-    readonly property real crop: !selected ? 0.5 : (view === "themes" ? themeCrops[selected.slug] : wallCrops[selected.path]) ?? selected.crop ?? 0.5
+    readonly property real crop: !selected || app ? 0.5 : (view === "themes" ? themeCrops[selected.slug] : wallCrops[selected.path]) ?? selected.crop ?? 0.5
     readonly property var screenArgs: win.screen ? ["--screen", win.screen.width + "x" + win.screen.height] : []
 
     function setCrop(v) {
-        if (!selected || busy) return;
+        if (!selected || app || busy) return;
         const key = view === "themes" ? selected.slug : selected.path;
         const next = Object.assign({}, view === "themes" ? themeCrops : wallCrops);
         next[key] = Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000;
@@ -101,7 +107,7 @@ ShellRoot {
         if (pendingDelete) say("");
         pendingDelete = "";
         extractTimer.stop();
-        if (!selected) {
+        if (!selected || app) {
             preview = null;
         } else if (view === "themes") {
             showPalette({ mode: selected.mode, colors: selected.colors, accents: [selected.colors.accent] });
@@ -120,6 +126,7 @@ ShellRoot {
 
     function setView(v) {
         if (naming || v === view) return;
+        if (v === "apps") regroup();
         view = v;
         appear.restart();
     }
@@ -129,17 +136,11 @@ ShellRoot {
         setView(order[(order.indexOf(view) + step + order.length) % order.length]);
     }
 
-    function moveApp(step) {
-        if (apps.length) appIndex = Math.max(0, Math.min(apps.length - 1, appIndex + step));
-    }
-
-    function toggleApp(i) {
-        if (i < 0 || i >= apps.length) return;
-        const on = !apps[i].enabled;
-        const next = apps.slice();
-        next[i] = Object.assign({}, apps[i], { enabled: on });
-        apps = next;
-        toggles = toggles.concat([{ name: apps[i].name, label: apps[i].label, on: on }]);
+    function toggleApp() {
+        if (!app) return;
+        const name = app.name, on = !app.enabled;
+        toggles = toggles.concat([{ name: name, label: app.label, on: on }]);
+        apps = apps.map(a => a.name === name ? Object.assign({}, a, { enabled: on }) : a);
         nextToggle();
     }
 
@@ -165,7 +166,7 @@ ShellRoot {
     }
 
     function startApply() {
-        if (!selected || applyProc.running || pending) return;
+        if (!selected || app || applyProc.running || pending) return;
         if (view === "themes") {
             prepare([bin, "apply", "--theme", selected.name, "--crop", crop, "--json"].concat(screenArgs), "applying " + selected.name);
             return;
@@ -291,7 +292,7 @@ ShellRoot {
                     const d = JSON.parse(text);
                     if (d.colors) Ui.c = d.colors;
                     root.currentWall = d.wallpaper ?? "";
-                    if (!root.wallKey) root.wallKey = root.currentWall;
+                    if (!root.picked.walls) root.pick("walls", root.currentWall);
                 } catch (e) {}
                 root.ready = true;
                 Qt.callLater(() => Ui.animate = true);
@@ -308,7 +309,7 @@ ShellRoot {
             onStreamFinished: {
                 try {
                     root.walls = JSON.parse(text);
-                    if (listProc.select) root.wallKey = listProc.select;
+                    if (listProc.select) root.pick("walls", listProc.select);
                     listProc.select = "";
                 } catch (e) {
                     root.say("could not list wallpapers");
@@ -326,7 +327,7 @@ ShellRoot {
                 try {
                     root.saved = JSON.parse(text);
                     root.themeCrops = ({});
-                    if (!root.themeKey) root.themeKey = root.saved.find(t => t.current)?.slug ?? "";
+                    if (!root.picked.themes) root.pick("themes", root.saved.find(t => t.current)?.slug ?? "");
                     if (root.view === "themes") root.updatePreview();
                 } catch (e) {
                     root.say("could not list themes");
@@ -343,8 +344,9 @@ ShellRoot {
             onStreamFinished: {
                 if (toggleProc.running || root.toggles.length) return;
                 try {
+                    const first = !root.apps.length;
                     root.apps = JSON.parse(text);
-                    root.appIndex = Math.max(0, Math.min(root.appIndex, root.apps.length - 1));
+                    if (first) root.regroup();
                 } catch (e) {
                     root.say("could not list apps");
                 }
@@ -521,9 +523,9 @@ ShellRoot {
                 else if (k === Qt.Key_Escape || k === Qt.Key_Q) Qt.quit();
                 else if (k === Qt.Key_Tab) root.cycleView(1);
                 else if (k === Qt.Key_Backtab) root.cycleView(-1);
-                else if (root.view === "apps" && (k === Qt.Key_Space || k === Qt.Key_Return || k === Qt.Key_Enter)) root.toggleApp(root.appIndex);
-                else if (root.view === "apps" && (k === Qt.Key_K || k === Qt.Key_Up)) root.moveApp(-1);
-                else if (root.view === "apps" && (k === Qt.Key_J || k === Qt.Key_Down)) root.moveApp(1);
+                else if (root.view === "apps" && (k === Qt.Key_Space || k === Qt.Key_Return || k === Qt.Key_Enter)) root.toggleApp();
+                else if (root.view === "apps" && (k === Qt.Key_K || k === Qt.Key_Up)) root.select(root.index - 1);
+                else if (root.view === "apps" && (k === Qt.Key_J || k === Qt.Key_Down)) root.select(root.index + 1);
                 else if (root.view === "apps" && [Qt.Key_H, Qt.Key_L, Qt.Key_Left, Qt.Key_Right].includes(k)) {}
                 else if (k === Qt.Key_Return || k === Qt.Key_Enter) root.startApply();
                 else if (shift && (k === Qt.Key_H || k === Qt.Key_Left)) root.moveCrop(-1, 0);
@@ -535,7 +537,7 @@ ShellRoot {
                 else if (k === Qt.Key_A) root.cycleAccent(shift ? -1 : 1);
                 else if (k === Qt.Key_I) root.importPick();
                 else if (k === Qt.Key_Space) root.mock = !root.mock;
-                else if (k === Qt.Key_R) { root.palettes = ({}); root.refreshWalls(); root.refreshThemes(); root.refreshApps(); }
+                else if (k === Qt.Key_R) { root.palettes = ({}); root.regroup(); root.refreshWalls(); root.refreshThemes(); root.refreshApps(); }
                 else if (k === Qt.Key_Delete || k === Qt.Key_X) root.askDelete();
                 else if (k === Qt.Key_H || k === Qt.Key_Left) strip.step(-1, 0);
                 else if (k === Qt.Key_L || k === Qt.Key_Right) strip.step(1, 0);
@@ -627,7 +629,7 @@ ShellRoot {
                     anchors.bottom: parent.bottom
                     width: parent.width
                     visible: root.view !== "apps"
-                    items: root.items
+                    items: root.view === "apps" ? [] : root.items
                     index: root.index
                     themes: root.view === "themes"
                     onPicked: i => root.select(i)
@@ -644,10 +646,10 @@ ShellRoot {
 
                     AppList {
                         anchors.fill: parent
-                        apps: root.apps
-                        index: root.appIndex
-                        onPicked: i => root.appIndex = i
-                        onToggled: i => root.toggleApp(i)
+                        apps: root.appRows
+                        index: root.app ? root.index : 0
+                        onPicked: i => root.select(i)
+                        onToggled: root.toggleApp()
                     }
                 }
             }
