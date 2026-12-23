@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -181,14 +182,15 @@ def apply(palette, cfg, wallpaper=None, hooks=True, set_wall=True, crop=cropping
         "applied": int(time.time()),
     }, indent=2) + "\n")
 
-    if bg and set_wall:
-        err = set_wallpaper(cfg, bg)
+    with ThreadPoolExecutor(1) as pool:
+        wall = pool.submit(set_wallpaper, cfg, bg) if bg and set_wall else None
+        if hooks and hook_list:
+            _run(result, hook_list, cfg, _hook_env(cfg, "apply", palette["mode"], bg))
+    if wall:
+        err = wall.result()
         result.wallpaper = str(bg) if err is None else None
         if err:
             result.errors.append(f"wallpaper: {err}")
-
-    if hooks and hook_list:
-        _run(result, hook_list, cfg, _hook_env(cfg, "apply", palette["mode"], bg))
     return result
 
 
