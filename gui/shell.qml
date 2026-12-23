@@ -180,7 +180,7 @@ ShellRoot {
         if (!name || !selected) return;
         const args = [bin, "apply", selected.path, "--name", name, "--crop", crop, "--json"].concat(screenArgs);
         if (light) args.push("--light");
-        if (accent) args.push("--accent", accent);
+        if (accent && preview === palettes[paletteKey()]) args.push("--accent", accent);
         cancelName();
         prepare(args, "applying " + name);
     }
