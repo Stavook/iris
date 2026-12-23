@@ -12,6 +12,7 @@ from .palette import from_toml, generate, to_toml
 from . import pick
 
 GUI = Path(__file__).resolve().parent.parent / "gui"
+SWITCHER = GUI / "switcher.qml"
 
 
 def _palette(args):
@@ -56,7 +57,8 @@ def cmd_apply(args, cfg):
 def cmd_themes(args, cfg):
     items = themes.listing(cfg)
     if args.json:
-        print(json.dumps(items))
+        now = themes.applied(items, current(cfg))
+        print(json.dumps([{**t, "current": t["slug"] == now} for t in items]))
     else:
         for t in items:
             print(f"{t['name']}\t{t['mode']}\t{t['colors']['accent']}")
@@ -139,12 +141,27 @@ def cmd_toggle(args, cfg):
     report(args.toggle(cfg, args.name, hooks=not args.no_hooks), args.json)
 
 
-def cmd_gui(args, cfg):
+def _quickshell(args):
     qs = shutil.which("qs") or shutil.which("quickshell")
     if not qs:
-        sys.exit("iris gui: quickshell (qs) is not installed")
+        sys.exit(f"iris {args.cmd}: quickshell (qs) is not installed")
+    return qs
+
+
+def _open(qs, path):
     env = {**os.environ, "IRIS_BIN": str(Path(sys.argv[0]).resolve())}
-    os.execve(qs, [qs, "-n", "-p", str(GUI)], env)
+    os.execve(qs, [qs, "-n", "-p", str(path)], env)
+
+
+def cmd_gui(args, cfg):
+    _open(_quickshell(args), GUI)
+
+
+def cmd_switch(args, cfg):
+    qs = _quickshell(args)
+    toggle = [qs, "ipc", "-p", str(SWITCHER), "call", "switcher", "toggle"]
+    if subprocess.run(toggle, capture_output=True).returncode != 0:
+        _open(qs, SWITCHER)
 
 
 def main(argv=None):
@@ -215,6 +232,9 @@ def main(argv=None):
 
     p = sub.add_parser("gui", help="open the window")
     p.set_defaults(func=cmd_gui)
+
+    p = sub.add_parser("switch", help="flip through the saved themes over the desktop, again to close")
+    p.set_defaults(func=cmd_switch)
 
     args = ap.parse_args(argv)
     if args.cmd is None:

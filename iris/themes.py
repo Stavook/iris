@@ -86,6 +86,12 @@ def listing(cfg):
     return sorted(out, key=lambda t: t["saved"], reverse=True)
 
 
+def applied(items, state):
+    same = [t for t in items if t["colors"] == state.get("colors")]
+    best = next((t for t in same if t["wallpaper"] == state.get("wallpaper")), same[0] if same else None)
+    return best["slug"] if best else None
+
+
 def load(cfg, name):
     d = _dir(cfg, name)
     if not (d / "theme.json").is_file():

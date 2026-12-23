@@ -1,7 +1,7 @@
 import unittest
 
 from iris import themes
-from iris.apply import apply
+from iris.apply import apply, current
 from iris.palette import generate
 from tests.helpers import image, sandbox
 
@@ -36,6 +36,19 @@ class ThemesTest(unittest.TestCase):
         items = themes.listing(self.cfg)
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["mode"], "light")
+
+    def test_applied(self):
+        light = generate(self.img, "light")
+        for name, palette in (("one", self.palette), ("two", self.palette), ("light", light)):
+            themes.save(self.cfg, name, palette, self.img)
+        items = themes.listing(self.cfg)
+        self.assertIsNone(themes.applied(items, current(self.cfg)))
+        for name in ("one", "two", "light"):
+            palette, wall, _ = themes.load(self.cfg, name)
+            apply(palette, self.cfg, wallpaper=wall, hooks=False)
+            self.assertEqual(themes.applied(items, current(self.cfg)), name)
+        apply(light, self.cfg, wallpaper=self.img, hooks=False)
+        self.assertEqual(themes.applied(items, current(self.cfg)), "light")
 
     def test_bad_names(self):
         with self.assertRaises(ValueError):

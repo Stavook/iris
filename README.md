@@ -27,6 +27,20 @@ All off until you turn them on in the **apps** tab. Turning one off puts your ol
 
 For anything else, drop a file in `~/.config/iris/templates` with placeholders like `{background}`, `{accent}` or `{color4}`. Iris fills it in and writes it to `~/.config/iris/theme`.
 
+## Switch themes
+
+`iris switch` flips through your saved themes over the desktop. Arrows or scroll to move, <kbd>enter</kbd> to apply, <kbd>esc</kbd> to close. Bind it to a key, for example in `hyprland.lua`:
+
+```lua
+hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("~/.local/bin/iris switch"))
+```
+
+or in `hyprland.conf`:
+
+```ini
+bind = SUPER SHIFT, T, exec, ~/.local/bin/iris switch
+```
+
 ## Install
 
 ```sh
