@@ -11,3 +11,5 @@ hl.config({
         },
     },
 })
+
+hl.layer_rule({ name = "iris-wallpaper", match = { namespace = "^(iris-cover|hyprpaper)$" }, no_anim = true })

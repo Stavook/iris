@@ -10,16 +10,9 @@ ShellRoot {
 
     function done() {
         waiting -= 1;
-        if (waiting === 0) hold.start();
-    }
-
-    Timer {
-        id: hold
-        interval: 450
-        onTriggered: {
-            console.log("covered");
-            leave.start();
-        }
+        if (waiting > 0) return;
+        console.log("covered");
+        leave.start();
     }
 
     Timer {
@@ -34,7 +27,7 @@ ShellRoot {
         PanelWindow {
             id: win
             required property var modelData
-            property bool counted: false
+            property int frames: 0
 
             screen: modelData
             WlrLayershell.namespace: "iris-cover"
@@ -55,10 +48,10 @@ ShellRoot {
             }
 
             FrameAnimation {
-                running: !win.counted && win.backingWindowVisible
+                running: win.frames < 5 && win.backingWindowVisible
                 onTriggered: {
-                    win.counted = true;
-                    root.done();
+                    win.frames += 1;
+                    if (win.frames === 5) root.done();
                 }
             }
         }

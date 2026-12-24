@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 COVER = Path(__file__).resolve().parent.parent / "gui" / "cover.qml"
+STILL = 'hl.layer_rule({ name = "iris-wallpaper", match = { namespace = "^(iris-cover|hyprpaper)$" }, no_anim = true })'
 
 
 def _running(name):
@@ -27,6 +28,7 @@ def cover(cfg, path, timeout=3):
     qs = shutil.which("qs") or shutil.which("quickshell")
     if not qs or not os.environ.get("WAYLAND_DISPLAY"):
         return
+    subprocess.run(["hyprctl", "eval", STILL], capture_output=True, timeout=5)
     cfg.state.mkdir(parents=True, exist_ok=True)
     log = cfg.state / "cover.log"
     with open(log, "w") as f:
@@ -41,9 +43,9 @@ def set_wallpaper(cfg, path):
     cmd = command(cfg, path)
     if not cmd:
         return "no wallpaper daemon found"
-    if cmd[:2] == ["hyprctl", "hyprpaper"]:
-        cover(cfg, path)
     try:
+        if cmd[:2] == ["hyprctl", "hyprpaper"]:
+            cover(cfg, path)
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.TimeoutExpired) as e:
         return f"{cmd[0]}: {e}"

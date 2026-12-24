@@ -3,7 +3,7 @@ import time
 import unittest
 from unittest import mock
 
-from iris.wallpaper import set_wallpaper
+from iris.wallpaper import STILL, set_wallpaper
 from tests.helpers import image, sandbox
 
 
@@ -36,14 +36,14 @@ class WallpaperTest(unittest.TestCase):
     def test_covers_before_hyprpaper_swaps(self):
         self.stub("qs", f'echo "cover $IRIS_COVER" >> {self.log}; echo covered')
         self.assertIsNone(set_wallpaper(self.cfg, self.img))
-        self.assertEqual(self.calls(), [f"cover {self.img}", f"hyprpaper wallpaper ,{self.img},cover"])
+        self.assertEqual(self.calls(), [f"eval {STILL}", f"cover {self.img}", f"hyprpaper wallpaper ,{self.img},cover"])
 
     def test_cover_failing_still_sets_it(self):
         self.stub("qs", "exit 1")
         start = time.monotonic()
         self.assertIsNone(set_wallpaper(self.cfg, self.img))
         self.assertLess(time.monotonic() - start, 1)
-        self.assertEqual(self.calls(), [f"hyprpaper wallpaper ,{self.img},cover"])
+        self.assertEqual(self.calls(), [f"eval {STILL}", f"hyprpaper wallpaper ,{self.img},cover"])
 
     def test_without_quickshell(self):
         self.assertIsNone(set_wallpaper(self.cfg, self.img))
