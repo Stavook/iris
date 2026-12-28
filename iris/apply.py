@@ -58,6 +58,13 @@ def _unlink(target, dest):
             backup.rename(dest)
 
 
+def _block_text(block, out):
+    home = Path.home()
+    if "home_text" in block and out.is_relative_to(home):
+        return block["home_text"].replace("{path}", str(out.relative_to(home)))
+    return block["text"].replace("{path}", str(out))
+
+
 def _render_app(app, palette, cfg, result):
     if app.error:
         raise ValueError(app.error)
@@ -71,7 +78,7 @@ def _render_app(app, palette, cfg, result):
         path = Path(os.path.expanduser(app.block["file"]))
         if not path.exists() and not app.block.get("create"):
             raise FileNotFoundError(f"{path} not found")
-        body = app.block["text"].replace("{path}", str(out)) if "text" in app.block else text
+        body = _block_text(app.block, out) if "text" in app.block else text
         edit.put_block(path, body, app.block.get("comment", "#"), app.block.get("top", False))
 
 

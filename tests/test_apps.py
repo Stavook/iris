@@ -123,7 +123,10 @@ class AppsTest(unittest.TestCase):
         self.assertNotIn("1,2,3", on[".config/kdeglobals"])
         self.assertIn("custom_palette=true", on[".config/qt6ct/qt6ct.conf"])
         self.assertEqual(json.loads(on[".config/herdr-app/settings.json"])["theme"], "iris")
-        self.assertTrue(on[".config/zen/abc.default/chrome/userChrome.css"].startswith("/* iris start */\n@import"))
+        zen = on[".config/zen/abc.default/chrome/userChrome.css"]
+        self.assertTrue(zen.startswith("/* iris start */\n@import"))
+        target = self.home / ".config/zen/abc.default/chrome" / zen.split('url("')[1].split('")')[0]
+        self.assertTrue(target.resolve().samefile(self.cfg.theme / "zen-iris.css"))
         self.assertEqual(json.loads(on["vault/.obsidian/appearance.json"])["enabledCssSnippets"], ["x", "iris"])
         self.assertIn(accent, on["vault/.obsidian/snippets/iris.css"])
         for name in names:
@@ -208,6 +211,21 @@ class AppsTest(unittest.TestCase):
         self.assertIn("b\n", real.read_text())
         edit.drop_block(link)
         self.assertEqual(real.read_text(), "a\n")
+
+    def test_blocks_name_no_user_when_the_theme_is_in_home(self):
+        self.cfg.theme = self.home / ".config/iris/theme"
+        kitty = self.put(".config/kitty/kitty.conf", "")
+        hypr = self.put(".config/hypr/hyprland.lua", "")
+        self.put(".config/zen/abc.default/prefs.js", "")
+        apply(self.palette, self.cfg, hooks=False)
+        for name in ("kitty", "hyprland-lua", "zen"):
+            self.assertEqual(enable(self.cfg, name, hooks=name == "zen").errors, [])
+        zen = self.home / ".config/zen/abc.default/chrome/userChrome.css"
+        self.assertIn("\ninclude ~/.config/iris/theme/kitty.conf\n", kitty.read_text())
+        self.assertIn('\ndofile(os.getenv("HOME") .. "/.config/iris/theme/hyprland-lua-iris.lua")\n', hypr.read_text())
+        self.assertIn('\n@import url("../../../iris/theme/zen-iris.css");\n', zen.read_text())
+        for path in (kitty, hypr, zen):
+            self.assertNotIn(str(self.home), path.read_text())
 
     def test_unknown_app(self):
         with self.assertRaises(ValueError):

@@ -5,6 +5,7 @@
   "block": {
     "file": "~/.config/kitty/kitty.conf",
     "text": "include {path}",
+    "home_text": "include ~/{path}",
     "create": true
   },
   "detect": [

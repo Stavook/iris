@@ -4,6 +4,7 @@
   "block": {
     "file": "~/.config/hypr/hyprland.lua",
     "text": "dofile(\"{path}\")",
+    "home_text": "dofile(os.getenv(\"HOME\") .. \"/{path}\")",
     "comment": "--"
   },
   "detect": [
